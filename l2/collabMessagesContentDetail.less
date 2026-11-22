@@ -14,13 +14,31 @@ collab-messages-content-detail-102025 {
     overflow-y: auto;
     color: var(--cm-text);
 
-    .content-detail-title {
+    .content-detail-bar {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
         flex: 0 0 auto;
         margin: 0 0 .75rem;
+    }
+
+    .content-detail-title {
+        flex: 1 1 auto;
+        margin: 0;
         font-size: 12px;
         font-weight: bold;
         text-transform: uppercase;
         color: var(--cm-text-muted);
+    }
+
+    button {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 1px solid var(--cm-text-muted);
+        border-radius: 6px;
+        padding: .2rem .5rem;
+        cursor: pointer;
     }
 }
 
