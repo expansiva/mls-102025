@@ -6,7 +6,7 @@ import { post } from '/_102025_/l2/shared/api.js';
 import type { AgentDetails, RequestCancelE01Execution, RequestGetAgentDetails, ResponseAgentDetails } from '/_102025_/l2/shared/interfaces.js';
 import { StateLitElement } from '/_102029_/l2/stateLitElement.js';
 import { environment } from '/_102036_/l2/environmentContract.js';
-import { agentDetailsCopy, agentDetailsGroupBody, supportPackage, visibleDetailsText } from '/_102025_/l2/collabMessagesAgentDetailsCopy.js';
+import { agentDetailsCopy, agentDetailsGroupBody, detailsClipboardText } from '/_102025_/l2/collabMessagesAgentDetailsCopy.js';
 
 type GroupId = 'request' | 'execution' | 'contextSent' | 'trace' | 'taskStep';
 const GROUP_ORDER: GroupId[] = ['request', 'execution', 'contextSent', 'trace', 'taskStep'];
@@ -16,7 +16,6 @@ export class CollabMessagesAgentDetails102025 extends StateLitElement {
     @property({ type: String }) userId = '';
     @property({ type: String }) threadId = '';
     @property({ type: String }) messageId = '';
-    @property({ type: Boolean }) support = false;
 
     @state() private phase: 'loading' | 'ready' | 'error' = 'loading';
     @state() private error = '';
@@ -47,13 +46,6 @@ export class CollabMessagesAgentDetails102025 extends StateLitElement {
             ${this.phase === 'loading' ? html`<p role="status">${copy.loading}</p>` : nothing}
             ${this.phase === 'error' ? html`<p role="alert">${this.error || copy.unavailable}<button type="button" @click=${() => this.load()}>${copy.refresh}</button></p>` : nothing}
             ${this.phase === 'ready' && this.details ? this.renderGroups(copy) : nothing}
-            ${this.support && this.details ? html`
-                <div class="agent-details-support">
-                    <span>${copy.includeSupport}</span>
-                    <button type="button" @click=${() => this.copySupport()}>${copy.copy}</button>
-                    <button type="button" @click=${() => this.downloadSupport()}>${copy.download}</button>
-                </div>
-            ` : nothing}
         `;
     }
 
@@ -121,31 +113,12 @@ export class CollabMessagesAgentDetails102025 extends StateLitElement {
 
     private async copyVisible() {
         if (!this.details) return;
-        await navigator.clipboard?.writeText(visibleDetailsText(this.details, this.open, agentDetailsCopy()));
-        this.flashCopied();
-    }
-
-    private packageJson(): string {
-        return JSON.stringify(supportPackage(this.details!, {
+        await navigator.clipboard?.writeText(detailsClipboardText(this.details, this.open, {
             messageId: this.messageId,
             generatedAt: new Date().toISOString(),
             cmVersion: this.cmVersion,
-        }), null, 2);
-    }
-
-    private async copySupport() {
-        await navigator.clipboard?.writeText(this.packageJson());
+        }, agentDetailsCopy()));
         this.flashCopied();
-    }
-
-    private downloadSupport() {
-        const blob = new Blob([this.packageJson()], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `agent-details-${this.messageId.replace(/[\\/]/g, '_')}.json`;
-        link.click();
-        URL.revokeObjectURL(url);
     }
 
     private flashCopied() {
@@ -155,12 +128,11 @@ export class CollabMessagesAgentDetails102025 extends StateLitElement {
     }
 }
 
-export function openAgentDetails(input: { userId: string; threadId: string; messageId: string; support?: boolean }): Promise<boolean> {
+export function openAgentDetails(input: { userId: string; threadId: string; messageId: string }): Promise<boolean> {
     const element = document.createElement('collab-messages-agent-details-102025') as CollabMessagesAgentDetails102025;
     element.userId = input.userId;
     element.threadId = input.threadId;
     element.messageId = input.messageId;
-    element.support = input.support === true;
     const title = agentDetailsCopy().title;
     return environment.details.openContent({ id: `agent-details-${input.messageId}`, title, element });
 }

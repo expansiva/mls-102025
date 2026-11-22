@@ -1,6 +1,6 @@
 /// <mls fileReference="_102025_/l2/collabMessagesAgentDetailsCopy.ts" enhancement="_blank"/>
 
-import type { AgentDetails, AgentDetailsLlmCall } from '/_102025_/l2/shared/interfaces.js';
+import type { AgentDetails, AgentDetailsLlmCall, AgentDetailsTurnStep } from '/_102025_/l2/shared/interfaces.js';
 
 type GroupId = 'request' | 'execution' | 'contextSent' | 'trace' | 'taskStep';
 
@@ -14,13 +14,16 @@ const text = {
         title: 'Agent details',
         copy: 'Copy',
         copied: 'Copied',
-        download: 'Download',
         notRecorded: 'not recorded',
+        notSent: 'not sent',
+        step: 'Step',
+        human: 'User message',
+        query: 'Query',
+        safety: 'Safety',
         loading: 'Loading agent details…',
         unavailable: 'Agent details are unavailable.',
         refresh: 'Refresh',
         cancel: 'Cancel execution',
-        includeSupport: 'Include details for support',
         groups: { request: 'Request', execution: 'Execution', contextSent: 'Context sent', trace: 'Trace', taskStep: 'Task step' },
         askedBy: 'Asked by', when: 'When', room: 'Room', agent: 'Agent',
         status: 'Status', reason: 'Interruption reason', promptVersion: 'Prompt version', cost: 'Cost',
@@ -33,13 +36,16 @@ const text = {
         title: 'Detalhes do agente',
         copy: 'Copiar',
         copied: 'Copiado',
-        download: 'Baixar',
         notRecorded: 'não registrado',
+        notSent: 'não enviado',
+        step: 'Passo',
+        human: 'Mensagem de usuário',
+        query: 'Consulta',
+        safety: 'Segurança',
         loading: 'Carregando detalhes do agente…',
         unavailable: 'Os detalhes do agente não estão disponíveis.',
         refresh: 'Atualizar',
         cancel: 'Cancelar execução',
-        includeSupport: 'Incluir detalhes para o suporte',
         groups: { request: 'Pedido', execution: 'Execução', contextSent: 'Contexto enviado', trace: 'Trace', taskStep: 'Step da task' },
         askedBy: 'Quem pediu', when: 'Quando', room: 'Sala', agent: 'Agente',
         status: 'Status', reason: 'Motivo da interrupção', promptVersion: 'Versão do prompt', cost: 'Custo',
@@ -90,6 +96,26 @@ export function visibleDetailsText(details: AgentDetails, open: Partial<Record<G
     }).join('\n\n');
 }
 
+/** What Copy writes: the visible panel, then the masked support package. */
+export function detailsClipboardText(
+    details: AgentDetails,
+    open: Partial<Record<GroupId, boolean>>,
+    meta: { messageId: string; generatedAt: string; cmVersion: string | null },
+    copy: Copy = text.en,
+): string {
+    const packed = JSON.stringify(supportPackage(details, meta), null, 2);
+    return `${visibleDetailsText(details, open, copy)}\n\n${packed}`;
+}
+
+/** `atIso` in the reader's language. Falls back to the compact stamp when the instant is missing. */
+export function formatAgentDetailsWhen(atIso: string | undefined, at: string | undefined, copy: Copy): string {
+    if (!atIso) return at ?? '';
+    const date = new Date(atIso);
+    if (Number.isNaN(date.getTime())) return atIso;
+    const locale = copy.when === text.pt.when ? 'pt-BR' : 'en-US';
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(date);
+}
+
 export function supportPackage(details: AgentDetails, meta: { messageId: string; generatedAt: string; cmVersion: string | null }) {
     return maskAgentDetailsSecrets({
         messageId: meta.messageId,
@@ -105,10 +131,10 @@ export function agentDetailsGroupBody(details: AgentDetails, id: GroupId, copy: 
     if (group.id === 'request') {
         return [
             group.text ?? '',
-            `${copy.askedBy}: ${group.askedBy ?? ''}`,
-            `${copy.when}: ${group.at ?? ''}`,
-            `${copy.room}: ${group.threadId ?? ''}`,
-            `${copy.agent}: ${group.agentUserId ?? ''}`,
+            `${copy.askedBy}: ${group.askedByName ?? group.askedBy ?? ''}`,
+            `${copy.when}: ${formatAgentDetailsWhen(group.atIso, group.at, copy)}`,
+            `${copy.room}: ${group.threadName ?? group.threadId ?? ''}`,
+            `${copy.agent}: ${group.agentName ?? group.agentUserId ?? ''}`,
         ].join('\n');
     }
     if (group.id === 'execution') {
@@ -128,6 +154,7 @@ export function agentDetailsGroupBody(details: AgentDetails, id: GroupId, copy: 
             const asked = web.requested === null ? copy.notRecorded : web.requested ? copy.requested : copy.notRequested;
             lines.push(`${copy.web}: ${asked}`, `${copy.confidence}: ${web.confidence ?? ''}`, `${copy.sentence}: ${web.sentence ?? ''}`);
         }
+        for (const step of group.steps ?? []) lines.push(stepLines(step, copy));
         return lines.join('\n');
     }
     if (group.id === 'contextSent') {
@@ -145,10 +172,27 @@ export function agentDetailsGroupBody(details: AgentDetails, id: GroupId, copy: 
             `${copy.limits}: ${limits}`,
             `${copy.systemPrompt}:\n${group.systemPrompt ?? ''}`,
             `${copy.envelope}:\n${group.envelope ?? ''}`,
+            ...(group.steps ?? []).map((step) => stepLines(step, copy)),
         ].join('\n');
     }
     if (group.id === 'trace') return (group.lines ?? []).join('\n');
     return group.json ?? '';
+}
+
+function stepLines(step: AgentDetailsTurnStep, copy: Copy): string {
+    const lines = [
+        `${copy.step} ${step.index}: ${step.status}`,
+        `${copy.human}: ${step.human}`,
+    ];
+    if (step.webQuery) lines.push(`${copy.query}: ${step.webQuery}`);
+    if (step.envelopeSent) {
+        if (step.envelope) lines.push(`${copy.envelope}:\n${step.envelope}`);
+    } else {
+        lines.push(`${copy.envelope}: ${copy.notSent}`);
+    }
+    if (step.webSafetyLine) lines.push(`${copy.safety}: ${step.webSafetyLine}`);
+    for (const call of step.llmCalls) lines.push(callLine(call, copy));
+    return lines.join('\n');
 }
 
 function callLine(call: AgentDetailsLlmCall, copy: Copy): string {

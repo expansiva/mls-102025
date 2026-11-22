@@ -2,8 +2,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { AgentDetails } from '/_102025_/l2/shared/interfaces.js';
-import { agentDetailsCopy, maskAgentDetailsSecrets, supportPackage, visibleDetailsText } from '/_102025_/l2/collabMessagesAgentDetailsCopy.js';
+import type { AgentDetails, AgentDetailsTurnStep } from '/_102025_/l2/shared/interfaces.js';
+import { agentDetailsCopy, agentDetailsGroupBody, detailsClipboardText, formatAgentDetailsWhen, maskAgentDetailsSecrets, supportPackage, visibleDetailsText } from '/_102025_/l2/collabMessagesAgentDetailsCopy.js';
 
 function sample(): AgentDetails {
     return {
@@ -64,6 +64,56 @@ test('support package keeps cmVersion from the response', () => {
     const response = { cmVersion: 'x', details: sample() };
     const packed = supportPackage(response.details, { messageId: 'm1', generatedAt: 't', cmVersion: response.cmVersion });
     assert.equal(packed.cmVersion, 'x');
+});
+
+test('copied text ends with the masked package', () => {
+    const details = sample();
+    const meta = { messageId: 'm1', generatedAt: 't', cmVersion: 'x' };
+    const text = detailsClipboardText(details, { request: true, contextSent: false }, meta, agentDetailsCopy('en'));
+    const packed = JSON.stringify(supportPackage(details, meta), null, 2);
+    assert.equal(text.endsWith(packed), true);
+    assert.equal(text.includes('hello'), true);
+    assert.equal(packed.includes('Bearer'), false);
+    assert.equal(packed.includes('***'), true);
+});
+
+test('the request date is formatted in pt and in en', () => {
+    const details = sample();
+    details.request.atIso = '2026-11-22T18:00:00.000Z';
+    details.request.askedByName = 'Wagner';
+    details.request.threadName = 'Nora';
+    details.request.agentName = 'Nora';
+    const en = agentDetailsGroupBody(details, 'request', agentDetailsCopy('en'));
+    const pt = agentDetailsGroupBody(details, 'request', agentDetailsCopy('pt'));
+    assert.equal(en.includes(formatAgentDetailsWhen(details.request.atIso, details.request.at, agentDetailsCopy('en'))), true);
+    assert.equal(pt.includes(formatAgentDetailsWhen(details.request.atIso, details.request.at, agentDetailsCopy('pt'))), true);
+    assert.notEqual(
+        formatAgentDetailsWhen(details.request.atIso, details.request.at, agentDetailsCopy('en')),
+        formatAgentDetailsWhen(details.request.atIso, details.request.at, agentDetailsCopy('pt')),
+    );
+    assert.equal(en.includes('Wagner'), true);
+    assert.equal(en.includes('u1'), false);
+});
+
+test('a search step shows the query and the envelope as not sent', () => {
+    const step: AgentDetailsTurnStep = {
+        index: 2,
+        executionId: 'e2',
+        status: 'done',
+        human: 'previsão Campinas',
+        envelopeSent: false,
+        webQuery: 'previsão Campinas',
+        webSafetyLine: 'web query safe: p=0.98',
+        webSafetyConfidence: 0.98,
+        llmCalls: [],
+    };
+    const details = sample();
+    details.execution = { id: 'execution', open: true, recorded: true, status: 'done', steps: [step] };
+    const en = agentDetailsGroupBody(details, 'execution', agentDetailsCopy('en'));
+    const pt = agentDetailsGroupBody(details, 'execution', agentDetailsCopy('pt'));
+    assert.equal(en.includes('not sent'), true);
+    assert.equal(en.includes('previsão Campinas'), true);
+    assert.equal(pt.includes('não enviado'), true);
 });
 
 test('an open group includes its body and a closed one stays a title', () => {

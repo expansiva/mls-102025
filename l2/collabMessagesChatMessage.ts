@@ -447,14 +447,13 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
         return orderAt.includes('/') ? orderAt : `${message.threadId}/${orderAt}`;
     }
 
-    private openAgentDetailsFor(message: msg.Message, support: boolean) {
+    private openAgentDetailsFor(message: msg.Message) {
         if (!this.userId) return;
         this.closeMessageMenu();
         void openAgentDetails({
             userId: this.userId,
             threadId: message.threadId,
             messageId: this.agentMessageId(message),
-            support,
         });
     }
 
@@ -1986,7 +1985,7 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
                 ${this.msg.copyLink}
             </button>
             ${this.isAgentMessage(message) ? html`
-                <button @click=${() => this.openAgentDetailsFor(message, false)}>
+                <button @click=${() => this.openAgentDetailsFor(message)}>
                     ${collab_eye}
                     ${this.msg.agentDetails}
                 </button>
