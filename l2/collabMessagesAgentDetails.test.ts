@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AgentDetails } from '/_102025_/l2/shared/interfaces.js';
-import { agentDetailsCopy, maskAgentDetailsSecrets, visibleDetailsText } from '/_102025_/l2/collabMessagesAgentDetailsCopy.js';
+import { agentDetailsCopy, maskAgentDetailsSecrets, supportPackage, visibleDetailsText } from '/_102025_/l2/collabMessagesAgentDetailsCopy.js';
 
 function sample(): AgentDetails {
     return {
@@ -58,6 +58,12 @@ test('copy of closed groups keeps only the title', () => {
     ].join('\n\n'));
     assert.equal(text.includes('secret prompt'), false);
     assert.equal(text.includes('hello'), false);
+});
+
+test('support package keeps cmVersion from the response', () => {
+    const response = { cmVersion: 'x', details: sample() };
+    const packed = supportPackage(response.details, { messageId: 'm1', generatedAt: 't', cmVersion: response.cmVersion });
+    assert.equal(packed.cmVersion, 'x');
 });
 
 test('an open group includes its body and a closed one stays a title', () => {

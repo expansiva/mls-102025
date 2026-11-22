@@ -21,6 +21,7 @@ export class CollabMessagesAgentDetails102025 extends StateLitElement {
     @state() private phase: 'loading' | 'ready' | 'error' = 'loading';
     @state() private error = '';
     @state() private details?: AgentDetails;
+    @state() private cmVersion: string | null = null;
     @state() private open: Partial<Record<GroupId, boolean>> = {};
     @state() private copied = false;
 
@@ -95,6 +96,7 @@ export class CollabMessagesAgentDetails102025 extends StateLitElement {
                 return;
             }
             this.details = response.details;
+            this.cmVersion = response.cmVersion;
             this.phase = 'ready';
         } catch (error) {
             this.phase = 'error';
@@ -127,7 +129,7 @@ export class CollabMessagesAgentDetails102025 extends StateLitElement {
         return JSON.stringify(supportPackage(this.details!, {
             messageId: this.messageId,
             generatedAt: new Date().toISOString(),
-            cmVersion: null,
+            cmVersion: this.cmVersion,
         }), null, 2);
     }
 
