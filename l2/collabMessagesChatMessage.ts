@@ -36,6 +36,7 @@ import { hasTaskNotificationPending } from '/_102025_/l2/collabMessagesSyncNotif
 import { deserializeUserMentions, serializeUserMentions } from '/_102025_/l2/collabMessagesPrompt.js';
 import { mentionablePeople } from '/_102025_/l2/collabMessagesPromptMention.js';
 import { openContentInDetails } from '/_102025_/l2/collabMessagesContentDetail.js';
+import { openAgentDetails } from '/_102025_/l2/collabMessagesAgentDetails.js';
 import { openModuleScreenProgram } from '/_102025_/l2/collabMessagesTaskInfo.js';
 import { environment } from '/_102036_/l2/environmentContract.js';
 import { noraMessageScreenAddress } from '/_102025_/l2/collabMessagesNoraOpen.js';
@@ -45,7 +46,6 @@ import * as msg from '/_102025_/l2/shared/interfaces.js';
 import { StateLitElement } from '/_102029_/l2/stateLitElement.js';
 import { IChatPreferences, IMessage, IThreadInfo } from '/_102025_/l2/collabMessagesHelper.js';
 import { REACTION_EMOJIS } from '/_102025_/l2/collabMessagesReactions.js';
-import '/_102025_/l2/collabMessagesE01Context.js';
 import '/_102025_/l2/collabMessagesE02Audio.js';
 
 /// **collab_i18n_start**
@@ -114,6 +114,8 @@ const message_pt = {
     openRecord: 'Abrir',
     confirmYes: 'Sim',
     confirmNo: 'Não',
+    agentDetails: 'Detalhes do agente',
+    includeSupport: 'incluir detalhes para o suporte',
 }
 
 const message_en = {
@@ -181,6 +183,8 @@ const message_en = {
     openRecord: 'Open',
     confirmYes: 'Yes',
     confirmNo: 'No',
+    agentDetails: 'Agent details',
+    includeSupport: 'include details for support',
 
 }
 
@@ -416,7 +420,7 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
                             ${!isMessageContentHidden ? this.renderMessageFooterResult(message) : nothing}
                             ${!isMessageContentHidden ? this.renderReactions(message) : nothing}
                             ${!isMessageContentHidden ? this.renderReactionPicker(message) : nothing}
-                            ${!isMessageContentHidden ? this.renderE01Context(message) : nothing}
+                            ${!isMessageContentHidden ? this.renderSupportDetails(message) : nothing}
                             ${this.renderEditHistory(message)}
                             <div class="message-footer">
                                 ${this.renderHistoryToggle(message)}
@@ -433,22 +437,44 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
          `;
     }
 
-    private renderE01Context(message: msg.Message) {
-        if (!this.userId || !this.actualThread) return nothing;
-        const thread = this.actualThread.thread;
-        const binding = thread.agentDm;
-        if (!isPersonalAgentDm(thread, this.userId) || !binding?.agentUserId) return nothing;
-        const isResponse = message.senderId === binding.agentUserId && !!message.replyTo;
-        const isSource = message.senderId === this.userId;
-        if (!isResponse && !isSource) return nothing;
-        const sourceMessageId = `${message.threadId}/${isResponse ? message.replyTo : (message.orderAt || message.createAt)}`;
-        return html`<collab-messages-e01-context-102025
-            .userId=${this.userId}
-            .threadId=${message.threadId}
-            .sourceMessageId=${sourceMessageId}
-            .sessionKey=${this.e01SessionKey}
-            .variant=${isResponse ? 'response' : 'source'}
-        ></collab-messages-e01-context-102025>`;
+    private isAgentMessage(message: msg.Message): boolean {
+        const sender = this.usersAvaliables.find(user => user.userId === message.senderId);
+        if (sender?.kind === 'pma' || sender?.kind === 'synthetic_agent' || sender?.metadata?.agentType) return true;
+        const thread = this.actualThread?.thread;
+        if (!thread) return false;
+        if (thread.agentDm?.agentUserId === message.senderId) return true;
+        return thread.openClawAgents?.some(agent => agent.collabUserId === message.senderId) === true;
+    }
+
+    private agentMessageId(message: msg.Message): string {
+        const orderAt = message.orderAt || message.createAt;
+        return orderAt.includes('/') ? orderAt : `${message.threadId}/${orderAt}`;
+    }
+
+    private openAgentDetailsFor(message: msg.Message, support: boolean) {
+        if (!this.userId) return;
+        this.closeMessageMenu();
+        void openAgentDetails({
+            userId: this.userId,
+            threadId: message.threadId,
+            messageId: this.agentMessageId(message),
+            support,
+        });
+    }
+
+    private renderSupportDetails(message: msg.Message) {
+        if (!this.isAgentMessage(message)) return nothing;
+        return html`
+            <label class="agent-support">
+                <input type="checkbox" @change=${(ev: Event) => {
+                    const box = ev.target as HTMLInputElement;
+                    if (!box.checked) return;
+                    box.checked = false;
+                    this.openAgentDetailsFor(message, true);
+                }} />
+                ${this.msg.includeSupport}
+            </label>
+        `;
     }
 
     private renderMessageByLanguage(message: msg.Message) {
@@ -1978,6 +2004,12 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
                 ${collab_link}
                 ${this.msg.copyLink}
             </button>
+            ${this.isAgentMessage(message) ? html`
+                <button @click=${() => this.openAgentDetailsFor(message, false)}>
+                    ${collab_eye}
+                    ${this.msg.agentDetails}
+                </button>
+            ` : nothing}
             <button ?disabled=${!canReadContent} @click=${() => this.onReplyClick(message)}>
                 ${collab_reply}
                 ${this.msg.reply}
