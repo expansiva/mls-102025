@@ -22,7 +22,7 @@ import {
 } from '/_102025_/l2/collabMessagesIcons.js';
 import { hasUnreadMoments, markMomentsSeen, requestOpenTab } from '/_102025_/l2/collabMessagesMomentsUnread.js';
 
-import { removeThreadFromSync, hasThreadNotificationPending, getPendingTaskNotificationsForThread, getThreadUpdateInBackground, checkIfNotificationUnread, markThreadReadLocally, isHelpCommand, isTestplayCommand, runNotificationTestplay } from '/_102025_/l2/collabMessagesSyncNotifications.js';
+import { removeThreadFromSync, hasThreadNotificationPending, getPendingTaskNotificationsForThread, getThreadUpdateInBackground, checkIfNotificationUnread, markThreadReadLocally, isHelpCommand, isTestplayCommand, runNotificationTestplay, sendExpectsAgentReply, startAgentReplyBurst } from '/_102025_/l2/collabMessagesSyncNotifications.js';
 import { notifyThreadChange, notifyThreadCreate, notifyThreadNotification } from '/_102025_/l2/collabMessagesEvents.js';
 import { isPersonalAgentDm, sendErrorMessage } from '/_102025_/l2/collabMessagesSendError.js';
 import { shouldMarkOpenThreadRead } from '/_102025_/l2/collabMessagesReadState.js';
@@ -2798,6 +2798,15 @@ export class CollabMessagesChat extends StateLitElement {
                 throw new Error(
                     result.error || 'Failed to send message'
                 );
+            }
+
+            if (sendExpectsAgentReply({
+                thread: this.actualThread.thread,
+                userId: this.userId,
+                content: prompt,
+                users: this.usersAvaliables,
+            })) {
+                startAgentReplyBurst(this.actualThread.thread.threadId);
             }
 
             message.isFailed = false;

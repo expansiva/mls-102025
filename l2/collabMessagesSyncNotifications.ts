@@ -28,6 +28,7 @@ import {
 } from '/_102025_/l2/collabMessagesIndexedDB.js';
 
 import { readUpdateNeeded } from '/_102025_/l2/collabMessagesReadState.js';
+import { isPersonalAgentDm, type PersonalAgentThread } from '/_102025_/l2/collabMessagesSendError.js';
 import { dispatchThreadOpen, notifyThreadChange, notifyMessageChange, notifyThreadNotification } from '/_102025_/l2/collabMessagesEvents.js';
 import { changeFavIcon } from '/_102025_/l2/collabMessagesHelper.js';
 import { msgGetMessage, msgGetThreadUpdates, post } from '/_102025_/l2/shared/api.js';
@@ -245,6 +246,7 @@ export function resetNotificationSession(): void {
 	listeningToThreadEvents = false;
 	notificationOffer = 'none';
 	stopPresenceHeartbeat();
+	stopAgentReplyBursts();
 	unbindSoundUnlock();
 	notificationSound = null;
 	soundLoadAttempted = false;
@@ -592,10 +594,10 @@ function syncHeartbeatInterval(): void {
 	}
 }
 
-async function beatOnce(): Promise<void> {
-	if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+async function beatOnce(): Promise<string[]> {
+	if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return [];
 	const userId = getUserId();
-	if (!userId) return;
+	if (!userId) return [];
 	let deviceId = loadNotificationDeviceId();
 	if (!deviceId) {
 		deviceId = crypto.randomUUID();
@@ -607,13 +609,129 @@ async function beatOnce(): Promise<void> {
 			userId,
 			deviceId,
 		} as msg.RequestBase);
-		if (!res.pending) return;
-		for (const reference of res.pending) {
+		const pending = res.pending ?? [];
+		for (const reference of pending) {
 			enqueueThreadForSync(reference);
 		}
+		return pending;
 	} catch {
 		// safety net — network failure is silent
+		return [];
 	}
+}
+
+const AGENT_REPLY_BURST_MS = 3_000;
+const AGENT_REPLY_BURST_MAX = 20;
+
+type AgentReplyBurstTimer = {
+	set: (fn: () => void, ms: number) => number;
+	clear: (id: number) => void;
+};
+
+const defaultAgentReplyBurstTimer: AgentReplyBurstTimer = {
+	set: (fn, ms) => setTimeout(fn, ms) as unknown as number,
+	clear: (id) => clearTimeout(id),
+};
+
+let agentReplyBurstTimer: AgentReplyBurstTimer = defaultAgentReplyBurstTimer;
+
+/** Tests replace the 3 s clock. Passing null restores the real timer. */
+export function setAgentReplyBurstTimerForTests(timer: AgentReplyBurstTimer | null): void {
+	agentReplyBurstTimer = timer ?? defaultAgentReplyBurstTimer;
+}
+
+type AgentReplyBurst = { generation: number; timer: number | null; left: number };
+const agentReplyBursts = new Map<string, AgentReplyBurst>();
+
+type AgentUserMark = { userId: string; kind?: string; metadata?: { agentType?: string } };
+
+function isAgentUser(user: AgentUserMark): boolean {
+	return user.kind === 'synthetic_agent' || user.kind === 'pma' || !!user.metadata?.agentType;
+}
+
+function messageMentionsAgent(
+	content: string,
+	thread: (PersonalAgentThread & { openClawAgents?: { alias?: string; collabUserId?: string }[] }) | undefined,
+	users: readonly AgentUserMark[],
+): boolean {
+	const agentIds = new Set<string>();
+	for (const user of users) {
+		if (isAgentUser(user)) agentIds.add(user.userId);
+	}
+	if (thread?.agentDm?.agentUserId) agentIds.add(thread.agentDm.agentUserId);
+	for (const agent of thread?.openClawAgents ?? []) {
+		if (agent.collabUserId) agentIds.add(agent.collabUserId);
+	}
+	for (const match of content.matchAll(/\[@[^\]]+\]\(([^)]+)\)/g)) {
+		if (agentIds.has(match[1])) return true;
+	}
+	const aliases = new Set(
+		(thread?.openClawAgents ?? []).map((agent) => agent.alias).filter((alias): alias is string => !!alias),
+	);
+	for (const match of content.matchAll(/@@([A-Za-z0-9_-]+)/g)) {
+		if (aliases.has(match[1])) return true;
+	}
+	return false;
+}
+
+/** True after a send that should be answered by an agent within seconds. */
+export function sendExpectsAgentReply(input: {
+	thread: (PersonalAgentThread & { openClawAgents?: { alias?: string; collabUserId?: string }[] }) | undefined;
+	userId: string | undefined;
+	content: string;
+	users: readonly AgentUserMark[];
+}): boolean {
+	if (isPersonalAgentDm(input.thread, input.userId)) return true;
+	return messageMentionsAgent(input.content, input.thread, input.users);
+}
+
+function pendingIsForThread(reference: string, threadId: string): boolean {
+	return reference === threadId || reference.startsWith(`${threadId}:`) || reference.startsWith(`${threadId}/`);
+}
+
+function stopAgentReplyBurst(threadId: string, generation: number): void {
+	const current = agentReplyBursts.get(threadId);
+	if (!current || current.generation !== generation) return;
+	if (current.timer !== null) agentReplyBurstTimer.clear(current.timer);
+	agentReplyBursts.delete(threadId);
+}
+
+function stopAgentReplyBursts(): void {
+	for (const burst of agentReplyBursts.values()) {
+		if (burst.timer !== null) agentReplyBurstTimer.clear(burst.timer);
+	}
+	agentReplyBursts.clear();
+	agentReplyBurstTimer = defaultAgentReplyBurstTimer;
+}
+
+/**
+ * Poll the same heartbeat every 3 s, at most 20 times, until a pending item for this room arrives.
+ * A new call for the same room replaces the previous burst. Other rooms keep their own burst.
+ */
+export function startAgentReplyBurst(threadId: string): void {
+	const previous = agentReplyBursts.get(threadId);
+	if (previous?.timer !== null && previous) agentReplyBurstTimer.clear(previous.timer);
+	const generation = (previous?.generation ?? 0) + 1;
+	const burst: AgentReplyBurst = { generation, timer: null, left: AGENT_REPLY_BURST_MAX };
+	agentReplyBursts.set(threadId, burst);
+
+	const tick = () => {
+		const current = agentReplyBursts.get(threadId);
+		if (!current || current.generation !== generation) return;
+		current.timer = null;
+		current.left -= 1;
+		void beatOnce().then((pending) => {
+			const still = agentReplyBursts.get(threadId);
+			if (!still || still.generation !== generation) return;
+			if (pending.some((reference) => pendingIsForThread(reference, threadId)) || still.left <= 0) {
+				stopAgentReplyBurst(threadId, generation);
+				return;
+			}
+			still.timer = agentReplyBurstTimer.set(tick, AGENT_REPLY_BURST_MS);
+		});
+	};
+
+	burst.timer = agentReplyBurstTimer.set(tick, AGENT_REPLY_BURST_MS);
 }
 
 function enqueueThreadForSync(reference: string) {

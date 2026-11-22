@@ -13,6 +13,7 @@ import {
     saveLastAlertTime,
     saveNotificationDeviceId,
     saveNotificationPreferences,
+    saveUserId,
 } from '/_102025_/l2/collabMessagesHelper.js';
 import {
     acceptNotificationOffer,
@@ -22,6 +23,9 @@ import {
     initNotifications,
     listenToThreadEvents,
     resetNotificationSession,
+    sendExpectsAgentReply,
+    setAgentReplyBurstTimerForTests,
+    startAgentReplyBurst,
     setNotificationSoundForTests,
     shouldPlayPageNotificationSound,
     startPageNotificationSound,
@@ -644,5 +648,151 @@ test('T7: localStorage.collabTraceNotification = true enables trace without rebu
         setEnvironment({});
         resetNotificationSession();
     }
+});
+
+type BurstClock = {
+    runNext: () => Promise<boolean>;
+    live: () => number;
+};
+
+function installBurstClock(): BurstClock {
+    type Entry = { id: number; fn: () => void; live: boolean };
+    const entries: Entry[] = [];
+    let nextId = 1;
+    setAgentReplyBurstTimerForTests({
+        set: (fn) => {
+            const id = nextId;
+            nextId += 1;
+            entries.push({ id, fn, live: true });
+            return id;
+        },
+        clear: (id) => {
+            const entry = entries.find((item) => item.id === id);
+            if (entry) entry.live = false;
+        },
+    });
+    return {
+        live: () => entries.filter((item) => item.live).length,
+        async runNext() {
+            const entry = entries.find((item) => item.live);
+            if (!entry) return false;
+            entry.live = false;
+            entry.fn();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            return true;
+        },
+    };
+}
+
+function heartbeatBodies(actions: unknown[]): unknown[] {
+    return actions.filter((body) => (body as { action?: string })?.action === 'heartbeat');
+}
+
+test('front06: a burst calls the heartbeat at most 20 times', async () => {
+    const { sw } = setup();
+    const posts = countingHeartbeatPosts();
+    const clock = installBurstClock();
+    try {
+        saveUserId('person');
+        saveNotificationDeviceId('device-1');
+        await withVisibleDocument(async () => {
+            startAgentReplyBurst('room-a');
+            assert.equal(clock.live(), 1);
+            for (let i = 0; i < 20; i += 1) {
+                assert.equal(await clock.runNext(), true);
+            }
+            assert.equal(await clock.runNext(), false);
+            assert.equal(heartbeatBodies(posts.actions).length, 20);
+            assert.equal(clock.live(), 0);
+        });
+    } finally {
+        posts.restore();
+        sw.restore();
+        setEnvironment({});
+        resetNotificationSession();
+    }
+});
+
+test('front06: a burst stops when pending for that room arrives', async () => {
+    const { sw } = setup();
+    const posts = countingHeartbeatPosts();
+    let calls = 0;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : null;
+        posts.actions.push(body);
+        calls += 1;
+        const pending = calls >= 3 ? ['room-a:msg-1'] : [];
+        return { status: 200, json: async () => ({ statusCode: 200, pending }) } as Response;
+    }) as typeof fetch;
+    const clock = installBurstClock();
+    try {
+        saveUserId('person');
+        saveNotificationDeviceId('device-1');
+        await withVisibleDocument(async () => {
+            startAgentReplyBurst('room-a');
+            assert.equal(await clock.runNext(), true);
+            assert.equal(await clock.runNext(), true);
+            assert.equal(await clock.runNext(), true);
+            assert.equal(await clock.runNext(), false);
+            assert.equal(heartbeatBodies(posts.actions).length, 3);
+        });
+    } finally {
+        posts.restore();
+        sw.restore();
+        setEnvironment({});
+        resetNotificationSession();
+    }
+});
+
+test('front06: a new send in the same room restarts the burst without a second timer', async () => {
+    const { sw } = setup();
+    const posts = countingHeartbeatPosts();
+    const clock = installBurstClock();
+    try {
+        saveUserId('person');
+        saveNotificationDeviceId('device-1');
+        await withVisibleDocument(async () => {
+            startAgentReplyBurst('room-a');
+            assert.equal(await clock.runNext(), true);
+            assert.equal(await clock.runNext(), true);
+            startAgentReplyBurst('room-a');
+            assert.equal(clock.live(), 1);
+            for (let i = 0; i < 20; i += 1) assert.equal(await clock.runNext(), true);
+            assert.equal(await clock.runNext(), false);
+            assert.equal(heartbeatBodies(posts.actions).length, 22);
+        });
+    } finally {
+        posts.restore();
+        sw.restore();
+        setEnvironment({});
+        resetNotificationSession();
+    }
+});
+
+test('front06: a send in a room without an agent does not expect a reply burst', () => {
+    const human = { visibility: 'private' as const, users: [{ userId: 'person' }, { userId: 'ana' }] };
+    const people = [{ userId: 'ana', kind: 'human' }];
+    assert.equal(sendExpectsAgentReply({
+        thread: human,
+        userId: 'person',
+        content: 'hello [@Ana](ana)',
+        users: people,
+    }), false);
+    assert.equal(sendExpectsAgentReply({
+        thread: {
+            visibility: 'private',
+            users: [{ userId: 'person' }, { userId: 'agent-user' }],
+            agentDm: { agentId: 'nora', agentUserId: 'agent-user' },
+        },
+        userId: 'person',
+        content: 'hello',
+        users: [],
+    }), true);
+    assert.equal(sendExpectsAgentReply({
+        thread: human,
+        userId: 'person',
+        content: 'hi [@Nora](agent-user)',
+        users: [{ userId: 'agent-user', kind: 'synthetic_agent' }],
+    }), true);
 });
 
