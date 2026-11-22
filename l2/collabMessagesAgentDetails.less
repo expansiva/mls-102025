@@ -1,0 +1,66 @@
+/// <mls fileReference="_102025_/l2/collabMessagesAgentDetails.less" enhancement="_102027_/l2/enhancementStyle" />
+
+// Own text colors: this panel sits outside collab-messages-102025, so the chat tokens are not inherited.
+collab-messages-agent-details-102025 {
+    --cm-text: #111827;
+    --cm-text-muted: #5b635f;
+
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100%;
+    margin: 0;
+    padding: 1rem .75rem;
+    overflow-y: auto;
+    color: var(--cm-text);
+    gap: .5rem;
+
+    .agent-details-bar,
+    .agent-details-support {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+    }
+
+    .agent-details-title {
+        flex: 1 1 auto;
+        font-size: 12px;
+        font-weight: bold;
+        text-transform: uppercase;
+        color: var(--cm-text-muted);
+    }
+
+    button {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 1px solid var(--cm-text-muted);
+        border-radius: 6px;
+        padding: .2rem .5rem;
+        cursor: pointer;
+    }
+
+    .agent-details-group {
+        display: flex;
+        flex-direction: column;
+        gap: .25rem;
+
+        button {
+            text-align: left;
+            font-weight: bold;
+        }
+
+        pre {
+            margin: 0;
+            white-space: pre-wrap;
+            word-break: break-word;
+            font: inherit;
+        }
+    }
+}
+
+[data-theme="dark"] collab-messages-agent-details-102025,
+collab-messages-agent-details-102025[data-theme="dark"] {
+    --cm-text: #e9edef;
+    --cm-text-muted: #aebac1;
+}
