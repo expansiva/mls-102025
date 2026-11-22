@@ -115,7 +115,6 @@ const message_pt = {
     confirmYes: 'Sim',
     confirmNo: 'Não',
     agentDetails: 'Detalhes do agente',
-    includeSupport: 'incluir detalhes para o suporte',
 }
 
 const message_en = {
@@ -184,8 +183,6 @@ const message_en = {
     confirmYes: 'Yes',
     confirmNo: 'No',
     agentDetails: 'Agent details',
-    includeSupport: 'include details for support',
-
 }
 
 type MessageType = typeof message_en;
@@ -420,7 +417,6 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
                             ${!isMessageContentHidden ? this.renderMessageFooterResult(message) : nothing}
                             ${!isMessageContentHidden ? this.renderReactions(message) : nothing}
                             ${!isMessageContentHidden ? this.renderReactionPicker(message) : nothing}
-                            ${!isMessageContentHidden ? this.renderSupportDetails(message) : nothing}
                             ${this.renderEditHistory(message)}
                             <div class="message-footer">
                                 ${this.renderHistoryToggle(message)}
@@ -460,21 +456,6 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
             messageId: this.agentMessageId(message),
             support,
         });
-    }
-
-    private renderSupportDetails(message: msg.Message) {
-        if (!this.isAgentMessage(message)) return nothing;
-        return html`
-            <label class="agent-support">
-                <input type="checkbox" @change=${(ev: Event) => {
-                    const box = ev.target as HTMLInputElement;
-                    if (!box.checked) return;
-                    box.checked = false;
-                    this.openAgentDetailsFor(message, true);
-                }} />
-                ${this.msg.includeSupport}
-            </label>
-        `;
     }
 
     private renderMessageByLanguage(message: msg.Message) {
