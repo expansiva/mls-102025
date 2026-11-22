@@ -8,8 +8,9 @@ import { agentDetailsCopy, agentDetailsGroupBody, detailsClipboardText, formatAg
 function sample(): AgentDetails {
     return {
         request: { id: 'request', open: true, recorded: true, text: 'hello', askedBy: 'u1', at: 't', threadId: 'room', agentUserId: 'nora' },
-        execution: { id: 'execution', open: true, recorded: false },
-        contextSent: { id: 'contextSent', open: false, recorded: true, systemPrompt: 'secret prompt Bearer abc.def', envelope: 'env' },
+        response: { id: 'response', open: true, recorded: true, text: 'the reply', status: 'done', costUsd: 0.0136, seconds: 4, steps: 2, llmCalls: 2 },
+        execution: { id: 'execution', open: false, recorded: false },
+        contextSent: { id: 'contextSent', open: false, recorded: true, omissions: [{ kind: 'note', id: 'n1', reason: 'secret prompt Bearer abc.def' }] },
         trace: { id: 'trace', open: true, recorded: false },
         taskStep: { id: 'taskStep', open: false, recorded: false },
     };
@@ -44,6 +45,7 @@ test('copy of closed groups keeps only the title', () => {
     const copy = agentDetailsCopy('en');
     const text = visibleDetailsText(sample(), {
         request: false,
+        response: false,
         execution: false,
         contextSent: false,
         trace: false,
@@ -51,6 +53,7 @@ test('copy of closed groups keeps only the title', () => {
     }, copy);
     assert.equal(text, [
         copy.groups.request,
+        copy.groups.response,
         copy.groups.execution,
         copy.groups.contextSent,
         copy.groups.trace,
@@ -100,7 +103,8 @@ test('a search step shows the query and the envelope as not sent', () => {
         index: 2,
         executionId: 'e2',
         status: 'done',
-        human: 'previsão Campinas',
+        userMessage: 'previsão Campinas',
+        promptTail: 'busca: previsão Campinas',
         envelopeSent: false,
         webQuery: 'previsão Campinas',
         webSafetyLine: 'web query safe: p=0.98',
@@ -113,7 +117,55 @@ test('a search step shows the query and the envelope as not sent', () => {
     const pt = agentDetailsGroupBody(details, 'execution', agentDetailsCopy('pt'));
     assert.equal(en.includes('not sent'), true);
     assert.equal(en.includes('previsão Campinas'), true);
+    assert.equal(en.includes('busca: previsão Campinas'), true);
     assert.equal(pt.includes('não enviado'), true);
+});
+
+test('copy with request and response open includes the reply and the totals', () => {
+    const copy = agentDetailsCopy('en');
+    const details = sample();
+    details.execution = {
+        id: 'execution', open: false, recorded: true, status: 'done',
+        steps: [{
+            index: 1, executionId: 'e1', status: 'done', userMessage: 'ENVELOPE-ONCE',
+            promptTail: '', envelopeSent: true, systemPrompt: 'full prompt',
+            webQuery: null, webSafetyLine: null, webSafetyConfidence: null, llmCalls: [],
+        }],
+    };
+    const text = visibleDetailsText(details, {
+        request: true,
+        response: true,
+        execution: false,
+        contextSent: false,
+        trace: false,
+        taskStep: false,
+    }, copy);
+    assert.equal(text.includes('the reply'), true);
+    assert.equal(text.includes('0.0136'), true);
+    assert.equal(text.includes('4 s'), true);
+    assert.equal(text.includes(`${copy.steps}: 2`), true);
+    assert.equal(text.includes('ENVELOPE-ONCE'), false);
+    assert.equal(text.includes('full prompt'), false);
+});
+
+test('the support package does not repeat the envelope', () => {
+    const details = sample();
+    details.execution = {
+        id: 'execution', open: false, recorded: true,
+        steps: [{
+            index: 1, executionId: 'e1', status: 'done', userMessage: 'ENVELOPE-ONCE',
+            promptTail: '', envelopeSent: true, webQuery: null, webSafetyLine: null,
+            webSafetyConfidence: null, llmCalls: [],
+        }, {
+            index: 2, executionId: 'e2', status: 'done', userMessage: 'search query only',
+            promptTail: 'only the tail', envelopeSent: false, webQuery: 'q',
+            webSafetyLine: null, webSafetyConfidence: null, llmCalls: [],
+        }],
+    };
+    const packed = JSON.stringify(supportPackage(details, { messageId: 'm1', generatedAt: 't', cmVersion: 'x' }));
+    assert.equal(packed.split('ENVELOPE-ONCE').length - 1, 1);
+    assert.equal(packed.includes('"envelope"'), false);
+    assert.equal(packed.includes('only the tail'), true);
 });
 
 test('an open group includes its body and a closed one stays a title', () => {

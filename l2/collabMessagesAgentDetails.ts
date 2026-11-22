@@ -8,8 +8,8 @@ import { StateLitElement } from '/_102029_/l2/stateLitElement.js';
 import { environment } from '/_102036_/l2/environmentContract.js';
 import { agentDetailsCopy, agentDetailsGroupBody, detailsClipboardText } from '/_102025_/l2/collabMessagesAgentDetailsCopy.js';
 
-type GroupId = 'request' | 'execution' | 'contextSent' | 'trace' | 'taskStep';
-const GROUP_ORDER: GroupId[] = ['request', 'execution', 'contextSent', 'trace', 'taskStep'];
+type GroupId = 'request' | 'response' | 'execution' | 'contextSent' | 'trace' | 'taskStep';
+const GROUP_ORDER: GroupId[] = ['request', 'response', 'execution', 'contextSent', 'trace', 'taskStep'];
 
 @customElement('collab-messages-agent-details-102025')
 export class CollabMessagesAgentDetails102025 extends StateLitElement {

@@ -2,9 +2,9 @@
 
 import type { AgentDetails, AgentDetailsLlmCall, AgentDetailsTurnStep } from '/_102025_/l2/shared/interfaces.js';
 
-type GroupId = 'request' | 'execution' | 'contextSent' | 'trace' | 'taskStep';
+type GroupId = 'request' | 'response' | 'execution' | 'contextSent' | 'trace' | 'taskStep';
 
-const GROUP_ORDER: GroupId[] = ['request', 'execution', 'contextSent', 'trace', 'taskStep'];
+const GROUP_ORDER: GroupId[] = ['request', 'response', 'execution', 'contextSent', 'trace', 'taskStep'];
 
 const SECRET_KEY = /token|apiKey|password|secret/i;
 const SECRET_TEXT = /Bearer\s+\S+|sk-[A-Za-z0-9_-]+|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
@@ -24,9 +24,11 @@ const text = {
         unavailable: 'Agent details are unavailable.',
         refresh: 'Refresh',
         cancel: 'Cancel execution',
-        groups: { request: 'Request', execution: 'Execution', contextSent: 'Context sent', trace: 'Trace', taskStep: 'Task step' },
+        groups: { request: 'Request', response: 'Response', execution: 'Execution', contextSent: 'Context sent', trace: 'Trace', taskStep: 'Task step' },
         askedBy: 'Asked by', when: 'When', room: 'Room', agent: 'Agent',
         status: 'Status', reason: 'Interruption reason', promptVersion: 'Prompt version', cost: 'Cost',
+        totalCost: 'Total cost', totalTime: 'Total time', steps: 'Steps', modelCalls: 'Model calls',
+        promptTail: 'Prompt tail',
         total: 'Total', model: 'Model', inTok: 'Input tokens', outTok: 'Output tokens', reasonTok: 'Reasoning tokens', ms: 'ms',
         web: 'Web search', requested: 'requested', notRequested: 'not requested', confidence: 'Confidence', sentence: 'Sentence',
         sections: 'Sections', history: 'History window', omissions: 'Omissions', sources: 'Sources', limits: 'Limits',
@@ -46,9 +48,11 @@ const text = {
         unavailable: 'Os detalhes do agente não estão disponíveis.',
         refresh: 'Atualizar',
         cancel: 'Cancelar execução',
-        groups: { request: 'Pedido', execution: 'Execução', contextSent: 'Contexto enviado', trace: 'Trace', taskStep: 'Step da task' },
+        groups: { request: 'Pedido', response: 'Resposta', execution: 'Execução', contextSent: 'Contexto enviado', trace: 'Trace', taskStep: 'Step da task' },
         askedBy: 'Quem pediu', when: 'Quando', room: 'Sala', agent: 'Agente',
         status: 'Status', reason: 'Motivo da interrupção', promptVersion: 'Versão do prompt', cost: 'Custo',
+        totalCost: 'Custo total', totalTime: 'Tempo total', steps: 'Passos', modelCalls: 'Chamadas ao modelo',
+        promptTail: 'Trecho final do prompt',
         total: 'Total', model: 'Modelo', inTok: 'Tokens de entrada', outTok: 'Tokens de saída', reasonTok: 'Tokens de raciocínio', ms: 'ms',
         web: 'Busca na web', requested: 'pedida', notRequested: 'não pedida', confidence: 'Confiança', sentence: 'Frase',
         sections: 'Seções', history: 'Janela de histórico', omissions: 'Omissões', sources: 'Fontes', limits: 'Limites',
@@ -137,6 +141,16 @@ export function agentDetailsGroupBody(details: AgentDetails, id: GroupId, copy: 
             `${copy.agent}: ${group.agentName ?? group.agentUserId ?? ''}`,
         ].join('\n');
     }
+    if (group.id === 'response') {
+        return [
+            group.text ?? '',
+            `${copy.status}: ${group.status ?? ''}`,
+            `${copy.totalCost}: ${group.costUsd ?? ''}`,
+            `${copy.totalTime}: ${group.seconds ?? ''} s`,
+            `${copy.steps}: ${group.steps ?? ''}`,
+            `${copy.modelCalls}: ${group.llmCalls ?? ''}`,
+        ].join('\n');
+    }
     if (group.id === 'execution') {
         const lines = [
             `${copy.status}: ${group.status ?? ''}`,
@@ -170,9 +184,6 @@ export function agentDetailsGroupBody(details: AgentDetails, id: GroupId, copy: 
             `${copy.omissions}:\n${omissions}`,
             `${copy.sources}:\n${sources}`,
             `${copy.limits}: ${limits}`,
-            `${copy.systemPrompt}:\n${group.systemPrompt ?? ''}`,
-            `${copy.envelope}:\n${group.envelope ?? ''}`,
-            ...(group.steps ?? []).map((step) => stepLines(step, copy)),
         ].join('\n');
     }
     if (group.id === 'trace') return (group.lines ?? []).join('\n');
@@ -182,14 +193,12 @@ export function agentDetailsGroupBody(details: AgentDetails, id: GroupId, copy: 
 function stepLines(step: AgentDetailsTurnStep, copy: Copy): string {
     const lines = [
         `${copy.step} ${step.index}: ${step.status}`,
-        `${copy.human}: ${step.human}`,
+        `${copy.human}: ${step.userMessage}`,
     ];
+    if (step.systemPrompt) lines.push(`${copy.systemPrompt}:\n${step.systemPrompt}`);
+    if (step.promptTail) lines.push(`${copy.promptTail}:\n${step.promptTail}`);
     if (step.webQuery) lines.push(`${copy.query}: ${step.webQuery}`);
-    if (step.envelopeSent) {
-        if (step.envelope) lines.push(`${copy.envelope}:\n${step.envelope}`);
-    } else {
-        lines.push(`${copy.envelope}: ${copy.notSent}`);
-    }
+    if (!step.envelopeSent) lines.push(`${copy.envelope}: ${copy.notSent}`);
     if (step.webSafetyLine) lines.push(`${copy.safety}: ${step.webSafetyLine}`);
     for (const call of step.llmCalls) lines.push(callLine(call, copy));
     return lines.join('\n');
