@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildUserSuggestions, mentionablePeople } from '/_102025_/l2/collabMessagesPromptMention.js';
+import { buildUserSuggestions, isPersonUser, mentionablePeople } from '/_102025_/l2/collabMessagesPromptMention.js';
 
 const people = [{ userId: 'u1', name: 'Ana Paula' }, { userId: 'u2', name: 'Bruno' }];
 const agents = [{ userId: 'a1', name: 'Ana' }, { userId: 'a2', name: 'Carla' }, { userId: 'u2', name: 'Bruno' }];
@@ -75,4 +75,27 @@ test('front_04: the field reads the room at each opening of the list and at the 
     assert.match(prompt, /buildUserSuggestions\(this\.mentionPeople,/);
     assert.match(chatMessage, /serializeUserMentions\(this\.editContent\.trim\(\), mentionablePeople\(this\.usersAvaliables, this\.actualThread\?\.thread\.users\.map/);
     assert.match(chatMessage, /deserializeUserMentions\(message\.content \|\| '', this\.usersAvaliables\)/);
+});
+
+test('isPersonUser: no kind is a person; kind human is a person', () => {
+    assert.equal(isPersonUser({}), true);
+    assert.equal(isPersonUser({ kind: 'human' }), true);
+});
+
+test('isPersonUser: synthetic_agent, pma and an agent type are not a person', () => {
+    assert.equal(isPersonUser({ kind: 'synthetic_agent' }), false);
+    assert.equal(isPersonUser({ kind: 'pma' }), false);
+    assert.equal(isPersonUser({ kind: 'human', metadata: { agentType: 'agent' } }), false);
+    assert.equal(isPersonUser({ metadata: { agentType: 'pma' } }), false);
+});
+
+test('humans of the room are offered when the query is empty', () => {
+    const users = [
+        { userId: 'ana', name: 'Ana', kind: 'human' },
+        { userId: 'bruno', name: 'Bruno', kind: 'human' },
+        { userId: 'fora', name: 'Fora', kind: 'human' },
+        { userId: 'bot', name: 'Bot', kind: 'synthetic_agent' },
+    ];
+    const people = mentionablePeople(users.filter((user) => isPersonUser(user)), ['ana', 'bruno', 'bot']);
+    assert.deepEqual(buildUserSuggestions(people, [], '').map((item) => item.userId), ['ana', 'bruno']);
 });

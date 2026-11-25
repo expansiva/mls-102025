@@ -1,5 +1,13 @@
 /// <mls fileReference="_102025_/l2/collabMessagesPromptMention.ts" enhancement="_blank" />
 
+/** Person: `kind` absent or `human`, and no agent type. `pma` and `synthetic_agent` are never a person. */
+export function isPersonUser(user: { kind?: string | undefined; metadata?: { agentType?: unknown } | undefined }): boolean {
+    const agentType = user.metadata?.agentType;
+    const hasAgentType = agentType !== undefined && agentType !== null && String(agentType).length > 0;
+    if (user.kind === 'pma' || user.kind === 'synthetic_agent' || hasAgentType) return false;
+    return !user.kind || user.kind === 'human';
+}
+
 /** What the prompt needs of a user to suggest it after an `@`. */
 export interface MentionUser {
     userId: string;

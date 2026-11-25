@@ -10,7 +10,7 @@ import { emojiList } from '/_102025_/l2/collabMessagesEmojis.js'
 import { environment } from '/_102036_/l2/environmentContract.js';
 import * as msg from '/_102025_/l2/shared/interfaces.js';
 import { msgGetUsers } from '/_102025_/l2/shared/api.js';
-import { buildUserSuggestions, mentionablePeople } from '/_102025_/l2/collabMessagesPromptMention.js';
+import { buildUserSuggestions, isPersonUser, mentionablePeople } from '/_102025_/l2/collabMessagesPromptMention.js';
 import type { MentionUser } from '/_102025_/l2/collabMessagesPromptMention.js';
 import { StateLitElement } from '/_102029_/l2/stateLitElement.js';
 
@@ -210,7 +210,7 @@ export class CollabMessagesPrompt extends StateLitElement {
     private async getUsers() {
         const users: msg.User[] = await listUsers();
         this.allUsers = users;
-        this.allUsersValids = users.filter((user) => !user.kind);
+        this.allUsersValids = users.filter((user) => isPersonUser(user));
         const room = await getThread(this.threadId?.trim() || '');
         this.mentionPeople = mentionablePeople(this.allUsersValids, room?.users.map((user) => user.userId));
     }

@@ -9,6 +9,7 @@ import { customElement, property, state, query } from 'lit/decorators.js';
 import { updateThread, getUser, deleteAllMessagesFromThread } from '/_102025_/l2/collabMessagesIndexedDB.js';
 import { collab_triangle_exclamation, collab_floppy_disk, collab_edit } from '/_102025_/l2/collabMessagesIcons.js';
 import { notifyThreadChange } from '/_102025_/l2/collabMessagesEvents.js';
+import { isPersonUser } from '/_102025_/l2/collabMessagesPromptMention.js';
 import { addMessage, loadOpenClawIntegrations, generateUUIDv7, generateAgentAvatar } from "/_102025_/l2/collabMessagesHelper.js";
 import { clearThreadNotification } from '/_102025_/l2/collabMessagesSyncNotifications.js';
 
@@ -603,7 +604,7 @@ export class CollabMessagesThreadDetails extends StateLitElement {
 
         const users = this.editedThreadDetails?.users || [];
         const isDm = this.threadDetails?.thread?.name?.startsWith('@');
-        const threadUsers = users.filter((user) => !user.kind);
+        const threadUsers = users.filter((user) => isPersonUser(user));
 
         const usersValids = this.editedThreadDetails?.thread.users.filter(user =>
             threadUsers.some(tu => tu.userId === user.userId)
