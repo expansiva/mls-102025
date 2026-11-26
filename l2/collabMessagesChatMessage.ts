@@ -246,9 +246,13 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
     @state() private showEditHistory = false;
     @state() private showFullContent = false;
     @state() private showFullTaskError = false;
+    @state() private showFullResult = false;
     @state() private contentOverflows = false;
+    @state() private resultOverflows = false;
     private contentResizeObserver?: ResizeObserver;
+    private resultResizeObserver?: ResizeObserver;
     private observedContentEl?: HTMLElement;
+    private observedResultEl?: HTMLElement;
 
     public onTaskClick?: Function;
     private msg: MessageType = messages['en'];
@@ -272,6 +276,9 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
         this.contentResizeObserver?.disconnect();
         this.contentResizeObserver = undefined;
         this.observedContentEl = undefined;
+        this.resultResizeObserver?.disconnect();
+        this.resultResizeObserver = undefined;
+        this.observedResultEl = undefined;
         super.disconnectedCallback();
     }
 
@@ -291,29 +298,60 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
         return `${base} clamped${this.contentOverflows ? ' has-more' : ''}`;
     }
 
-    private observeMessageContent() {
-        if (!this.contentResizeObserver) {
-            this.contentResizeObserver = new ResizeObserver(() => this.measureContentOverflow());
-        }
-        const el = this.querySelector('.message-content.clamped');
-        const target = el instanceof HTMLElement ? el : undefined;
-        if (target !== this.observedContentEl) {
-            this.contentResizeObserver.disconnect();
-            this.observedContentEl = target;
-            if (target) this.contentResizeObserver.observe(target);
-        }
-        if (!target) {
-            if (this.contentOverflows) this.contentOverflows = false;
-            return;
-        }
-        this.measureContentOverflow();
+    private resultClampClass(base: string): string {
+        const kind = `${base} task-result`;
+        if (this.showFullResult) return kind;
+        return `${kind} clamped${this.resultOverflows ? ' has-more' : ''}`;
     }
 
-    private measureContentOverflow() {
-        const el = this.observedContentEl;
+    private observeMessageContent() {
+        this.watchClamped('content');
+        this.watchClamped('result');
+    }
+
+    private watchClamped(kind: 'content' | 'result') {
+        const isResult = kind === 'result';
+        if (isResult) {
+            if (!this.resultResizeObserver) {
+                this.resultResizeObserver = new ResizeObserver(() => this.measureClamped('result'));
+            }
+        } else if (!this.contentResizeObserver) {
+            this.contentResizeObserver = new ResizeObserver(() => this.measureClamped('content'));
+        }
+        const observer = isResult ? this.resultResizeObserver : this.contentResizeObserver;
+        if (!observer) return;
+        const selector = isResult
+            ? '.message-content.task-result.clamped'
+            : '.message-content.clamped:not(.task-result)';
+        const el = this.querySelector(selector);
+        const target = el instanceof HTMLElement ? el : undefined;
+        const observed = isResult ? this.observedResultEl : this.observedContentEl;
+        if (target !== observed) {
+            observer.disconnect();
+            if (isResult) this.observedResultEl = target;
+            else this.observedContentEl = target;
+            if (target) observer.observe(target);
+        }
+        if (!target) {
+            if (isResult) {
+                if (this.resultOverflows) this.resultOverflows = false;
+            } else if (this.contentOverflows) {
+                this.contentOverflows = false;
+            }
+            return;
+        }
+        this.measureClamped(kind);
+    }
+
+    private measureClamped(kind: 'content' | 'result') {
+        const el = kind === 'result' ? this.observedResultEl : this.observedContentEl;
         if (!el?.classList.contains('clamped')) return;
         const overflows = el.scrollHeight > el.clientHeight + 1;
-        if (overflows !== this.contentOverflows) this.contentOverflows = overflows;
+        if (kind === 'result') {
+            if (overflows !== this.resultOverflows) this.resultOverflows = overflows;
+        } else if (overflows !== this.contentOverflows) {
+            this.contentOverflows = overflows;
+        }
     }
 
 
@@ -905,36 +943,40 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
 
         if (!message.taskResults || message.taskResults.length === 0 || message.taskStatus !== 'done') return html``;
         const mode = this.userPreferenceChat?.translationMode || 'icon';
-        if (!this.userPreferenceChat || mode === 'none') {
-            return html`<div class="message-content">${message.taskResults[0]}</div>`
-        }
         const response = message.taskResults[0];
+        if (!this.userPreferenceChat || mode === 'none') {
+            return this.renderClampedTaskResult('message-content', response, response);
+        }
         const { language } = this.userPreferenceChat;
         const messageByLanguagePref = message.taskResultsTranslated ? message.taskResultsTranslated[language] : '';
         const isSameLanguege = language === message.taskResultsTranslated?.language_detected;
+        const shown = messageByLanguagePref || response;
 
         switch (mode) {
             case 'icon':
-                return html`<div class="message-content">${messageByLanguagePref || response} ${!isSameLanguege ? collab_translate : ''}</div>`;
+                return this.renderClampedTaskResult('message-content', html`${shown} ${!isSameLanguege ? collab_translate : ''}`, response);
             case 'text':
-                return html`
-                <div class="message-content">${messageByLanguagePref || response}</div>
+                return html`${this.renderClampedTaskResult('message-content', shown, response)}
                 ${!isSameLanguege ? html`<small class="message-content translate">${response}</small>` : ''}`;
             case 'iconText':
-                return html`<div class="message-content">${messageByLanguagePref || response} ${!isSameLanguege ? collab_translate : ''}</div>
+                return html`${this.renderClampedTaskResult('message-content', html`${shown} ${!isSameLanguege ? collab_translate : ''}`, response)}
                 ${!isSameLanguege ? html`<small class="message-content translate">${response}</small>` : ''}`;
             case 'trace':
-                return html`<div class="message-content trace">
+                return this.renderClampedTaskResult('message-content trace', html`
                 <div><b>[LanguageDetected: ${message.language_detected}]</b> ${response}</div>
                 ${Object.keys(message.taskResultsTranslated || {}).map((key) => {
                     if (key === 'language_detected') return ''
                     if (key === message.taskResultsTranslated?.language_detected) return ''
                     return html`<div><b>[${key}]</b> ${message.taskResultsTranslated ? message.taskResultsTranslated[key] : ''}</div>`
                 })}
-                </div>`
+                `, response);
             default:
                 return null;
         }
+    }
+
+    private renderClampedTaskResult(classBase: string, body: unknown, fullText: string) {
+        return html`<div class="${this.resultClampClass(classBase)}">${body}</div>${this.renderResultSeeMoreButton(fullText)}`;
     }
 
     private renderReadConfirmations(message: msg.Message) {
@@ -1133,6 +1175,14 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
         >${this.showFullContent ? this.msg.seeLess : this.msg.seeMore}</button>`;
     }
 
+    private renderResultSeeMoreButton(text: string) {
+        if (!this.resultOverflows && !this.showFullResult) return nothing;
+        return html`<button
+            class="message-see-more"
+            @click=${(ev: Event) => this.onResultSeeMoreClick(ev, text)}
+        >${this.showFullResult ? this.msg.seeLess : this.msg.seeMore}</button>`;
+    }
+
     private async onSeeMoreClick(ev: Event, text: string) {
         ev.stopPropagation();
         if (!this.showFullContent) {
@@ -1148,6 +1198,23 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
             }
         }
         this.showFullContent = !this.showFullContent;
+    }
+
+    private async onResultSeeMoreClick(ev: Event, text: string) {
+        ev.stopPropagation();
+        if (!this.showFullResult) {
+            try {
+                const opened = await openContentInDetails({
+                    id: 'detail',
+                    title: this.msg.messageFrom.replace('{name}', this.getBubbleAuthorName()),
+                    text,
+                });
+                if (opened) return;
+            } catch (err) {
+                console.error('Failed to open the task result in details; expanding in place.', err);
+            }
+        }
+        this.showFullResult = !this.showFullResult;
     }
 
     private getBubbleAuthorName(): string {
