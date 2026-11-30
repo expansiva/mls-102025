@@ -11,7 +11,8 @@
 export interface CollabLlmConfig {
   baseUrl: string;
   token: string;
-  org?: string;
+  org: string;
+  userEmail: string;
 }
 
 export interface ToolProviderResult {
@@ -45,10 +46,11 @@ export function parseEnvFile(content: string): CollabLlmConfig {
     const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
     if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, '').trim();
   }
-  const baseUrl = (env.COLLAB_LLM_BASE_URL || '').replace(/\/+$/, '');
-  const token = env.COLLAB_LLM_TOKEN || '';
-  if (!baseUrl || !token) throw new Error('missing COLLAB_LLM_BASE_URL / COLLAB_LLM_TOKEN in .env');
-  return { baseUrl, token, org: env.COLLAB_LLM_ORG_ID || 'collab' };
+  const keys = ['COLLAB_LLM_BASE_URL', 'COLLAB_LLM_TOKEN', 'COLLAB_LLM_ORG_ID', 'COLLAB_LLM_USER_EMAIL'] as const;
+  const missing = keys.filter((key) => !env[key]);
+  if (missing.length > 0) throw new Error(`missing ${missing.join(', ')} in .env`);
+  const baseUrl = env.COLLAB_LLM_BASE_URL.replace(/\/+$/, '');
+  return { baseUrl, token: env.COLLAB_LLM_TOKEN, org: env.COLLAB_LLM_ORG_ID, userEmail: env.COLLAB_LLM_USER_EMAIL };
 }
 
 // Signatures of a schema-DEFINITION rejection (HTTP 400 before generation) vs an args-content failure.
@@ -74,7 +76,7 @@ export async function callToolProvider(cfg: CollabLlmConfig, opts: {
       method: 'POST', signal: ctrl.signal,
       headers: {
         'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.token}`,
-        'X-Org-Id': cfg.org ?? 'collab', 'X-Agent-Name': 'agentTest', 'x-tool-strict': 'true',
+        'X-Org-Id': cfg.org, 'X-User-Id': cfg.userEmail, 'X-Agent-Name': 'agentTest', 'x-tool-strict': 'true',
       },
       body: JSON.stringify({
         model: opts.modelType,
