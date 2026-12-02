@@ -176,6 +176,60 @@ test('menuModules starts unset until the menu arrives', async () => {
     assert.deepEqual(el.menuModules, []);
 });
 
+test('two instances mounted together call getProgramMenu once', async () => {
+    const { CollabMessagesApps } = await loadApps();
+    let calls = 0;
+    let release: (value: CollabProgramMenu[]) => void = () => undefined;
+    installApps(() => {
+        calls += 1;
+        return new Promise((resolve) => { release = resolve; });
+    });
+    const first = new CollabMessagesApps();
+    const second = new CollabMessagesApps();
+    const pendingFirst = first.firstUpdated(new Map());
+    const pendingSecond = second.firstUpdated(new Map());
+    assert.equal(calls, 1);
+    release([menu('shared')]);
+    await pendingFirst;
+    await pendingSecond;
+    assert.equal(calls, 1);
+    assert.equal((first.menuModules[0] as { name: string }).name, 'shared');
+    assert.equal((second.menuModules[0] as { name: string }).name, 'shared');
+});
+
+test('a second instance is born with the first menu, not loading', async () => {
+    const { CollabMessagesApps } = await loadApps();
+    let calls = 0;
+    installApps(async () => {
+        calls += 1;
+        return [menu('cached')];
+    });
+    const first = new CollabMessagesApps();
+    await first.firstUpdated(new Map());
+    assert.equal(calls, 1);
+    const second = new CollabMessagesApps();
+    assert.equal((second.menuModules[0] as { name: string }).name, 'cached');
+    const pending = second.firstUpdated(new Map());
+    assert.equal((second.menuModules[0] as { name: string }).name, 'cached');
+    await pending;
+    assert.equal(calls, 2);
+});
+
+test('a failed refresh does not replace the last good menu for new instances', async () => {
+    const { CollabMessagesApps } = await loadApps();
+    let fail = false;
+    installApps(async () => {
+        if (fail) throw new Error('menu down');
+        return [menu('good')];
+    });
+    const first = new CollabMessagesApps();
+    await first.firstUpdated(new Map());
+    fail = true;
+    await new CollabMessagesApps().firstUpdated(new Map());
+    const third = new CollabMessagesApps();
+    assert.equal((third.menuModules?.[0] as { name: string }).name, 'good');
+});
+
 test('a failed getProgramMenu leaves an empty menu', async () => {
     const { CollabMessagesApps } = await loadApps();
     installApps(async () => { throw new Error('menu down'); });

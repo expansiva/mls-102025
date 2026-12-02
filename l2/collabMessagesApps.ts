@@ -14,6 +14,13 @@ export const SITES_MENU_CHANGED = 'SitesMenuChanged';
 
 const MENU_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7] as mls.Level[];
 
+/** Last menu for this page load. A new tab paints it before the refresh returns. */
+let cachedMenu: CollabProgramMenu[] | undefined;
+/** One getProgramMenu shared by every open Apps tab. */
+let menuFlight: Promise<CollabProgramMenu[]> | null = null;
+/** SitesMenuChanged during a flight becomes one follow-up fetch, not one per event. */
+let menuQueued = false;
+
 type MenuEvents = {
     addEventListener: (levels: mls.Level[], types: mls.events.TypeEvent[], listener: () => void) => void;
     removeEventListener: (
@@ -29,15 +36,38 @@ function menuEvents(): MenuEvents | undefined {
     return events;
 }
 
+function loadSharedMenu(force: boolean): Promise<CollabProgramMenu[]> {
+    if (menuFlight) {
+        if (force) menuQueued = true;
+        return menuFlight;
+    }
+    const flight = (async () => {
+        let result: CollabProgramMenu[] = cachedMenu ?? [];
+        do {
+            menuQueued = false;
+            try {
+                result = await environment.apps.getProgramMenu();
+                cachedMenu = result;
+            } catch (err) {
+                console.error('[appsMenu] reload failed', err);
+                result = [];
+            }
+        } while (menuQueued);
+        return result;
+    })();
+    menuFlight = flight;
+    return flight.finally(() => {
+        if (menuFlight === flight) menuFlight = null;
+    });
+}
+
 @customElement('collab-messages-apps-102025')
 export class CollabMessagesApps extends CollabLitElement {
 
-    @state() menuModules: CollabProgramMenu[] | undefined;
+    @state() menuModules: CollabProgramMenu[] | undefined = cachedMenu;
 
     /** Stable reference: mls.events removes a subscriber by identity. */
-    private readonly onSitesMenuChanged = () => { void this.loadMenu(); };
-    private menuFlight: Promise<void> | null = null;
-    private menuQueued = false;
+    private readonly onSitesMenuChanged = () => { void this.loadMenu(true); };
 
     connectedCallback(): void {
         super.connectedCallback();
@@ -57,32 +87,11 @@ export class CollabMessagesApps extends CollabLitElement {
 
     async firstUpdated(_changedProperties: Map<PropertyKey, unknown>) {
         super.firstUpdated(_changedProperties);
-        await this.loadMenu();
+        await this.loadMenu(false);
     }
 
-    async loadMenu(): Promise<void> {
-        if (this.menuFlight) {
-            this.menuQueued = true;
-            return;
-        }
-        do {
-            this.menuQueued = false;
-            this.menuFlight = this.pullMenu();
-            try {
-                await this.menuFlight;
-            } finally {
-                this.menuFlight = null;
-            }
-        } while (this.menuQueued);
-    }
-
-    private async pullMenu(): Promise<void> {
-        try {
-            this.menuModules = await environment.apps.getProgramMenu();
-        } catch (err) {
-            console.error('[appsMenu] reload failed', err);
-            this.menuModules = [];
-        }
+    private async loadMenu(force: boolean): Promise<void> {
+        this.menuModules = await loadSharedMenu(force);
     }
 
     render() {
