@@ -39,7 +39,8 @@ const message_pt = {
     historyTitle: 'Histórico',
     emptyFavorites: 'Nenhum favorito.',
     emptyHistory: 'Nenhum acesso recente.',
-    emptySearch: 'Nada encontrado.'
+    emptySearch: 'Nada encontrado.',
+    loading: 'Em progresso…'
 }
 
 const message_en = {
@@ -51,7 +52,8 @@ const message_en = {
     historyTitle: 'History',
     emptyFavorites: 'No favorites.',
     emptyHistory: 'No recent access.',
-    emptySearch: 'Nothing found.'
+    emptySearch: 'Nothing found.',
+    loading: 'In progress…'
 }
 
 type MessageType = typeof message_en;
@@ -76,7 +78,7 @@ export class CollabMessagesAppsMenu extends StateLitElement {
 
     @property() menuTitle: string = '';
 
-    @state() menuModules: IMenu[] = [];
+    @state() menuModules: IMenu[] | undefined;
 
     @state() favorites: string[] = [];
 
@@ -107,6 +109,7 @@ export class CollabMessagesAppsMenu extends StateLitElement {
     }
 
     private menuHasIcon(): boolean {
+        if (!this.menuModules) return false;
         for (const moduleItem of this.menuModules) {
             if (moduleItem.icon !== '') return true;
             if (this.itemsHaveIcon(moduleItem.menu)) return true;
@@ -134,7 +137,7 @@ export class CollabMessagesAppsMenu extends StateLitElement {
     // Scope key isolates favorites/history per project. Falls back to identifier when
     // the menu has no modules loaded yet.
     private getScope(): string {
-        const project = this.menuModules[0]?.project;
+        const project = this.menuModules?.[0]?.project;
         if (project !== undefined && project !== null) return String(project);
         return this.identifier?.toString() || 'default';
     }
@@ -341,6 +344,12 @@ export class CollabMessagesAppsMenu extends StateLitElement {
 
     // Renders a flat list (favorites/history) resolved from stored path keys.
     private renderKeyList(keys: string[], emptyLabel: string, title: string) {
+        if (this.menuModules == null) {
+            return html`
+                <h3>${title}</h3>
+                <p class="empty">${this.msg.loading}</p>
+            `;
+        }
         const resolved = keys
             .map(key => ({ key, ...this.findItemByPath(key) }))
             .filter(r => r.menuItem && r.moduleItem)
@@ -371,6 +380,12 @@ export class CollabMessagesAppsMenu extends StateLitElement {
     }
 
     private renderModules() {
+        if (this.menuModules == null) {
+            return html`
+                <h3>${this.menuTitle}</h3>
+                <p class="empty">${this.msg.loading}</p>
+            `;
+        }
         const searching = !!this.searchTerm.trim();
         const modules = this.menuModules
             .map(module => ({ module, items: this.filterItems(module.menu) }))
@@ -405,7 +420,7 @@ export class CollabMessagesAppsMenu extends StateLitElement {
     } {
         const parts = path.split('/');
         const moduleName = parts.shift();
-        const module = this.menuModules.find(m => m.name === moduleName);
+        const module = this.menuModules?.find(m => m.name === moduleName);
         if (!module) return {
             menuItem: null,
             moduleItem: undefined

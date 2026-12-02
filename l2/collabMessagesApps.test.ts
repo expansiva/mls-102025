@@ -15,9 +15,19 @@ type AppsModule = {
     CollabMessagesApps: new () => {
         connectedCallback(): void;
         disconnectedCallback(): void;
-        menuModules: CollabProgramMenu[];
+        firstUpdated(changed: Map<PropertyKey, unknown>): Promise<void> | void;
+        menuModules: CollabProgramMenu[] | undefined;
     };
     SITES_MENU_CHANGED: string;
+};
+
+type MenuModule = {
+    CollabMessagesAppsMenu: new () => {
+        menuModules: { name: string; menu: unknown[] }[] | undefined;
+        menuTitle: string;
+        activeFilter: 'all' | 'favorites' | 'history';
+        render(): string;
+    };
 };
 
 function menu(name: string): CollabProgramMenu {
@@ -54,7 +64,7 @@ async function loadApps(): Promise<AppsModule> {
         .replace(/@customElement\([^)]*\)\s*/, '')
         .replace(/@state\(\)\s*/, '');
     const header = [
-        'class CollabLitElement { connectedCallback() {} disconnectedCallback() {} firstUpdated() {} }',
+        'class CollabLitElement { connectedCallback() {} disconnectedCallback() {} firstUpdated(_c) {} }',
         'const html = () => undefined;',
         'const environment = new Proxy({}, { get: (_t, key) => globalThis.__appsEnvironment[key] });',
     ].join('\n');
@@ -64,6 +74,33 @@ async function loadApps(): Promise<AppsModule> {
     const file = join(mkdtempSync(join(tmpdir(), 'apps-menu-')), 'collabMessagesApps.mjs');
     writeFileSync(file, js);
     return import(pathToFileURL(file).href) as Promise<AppsModule>;
+}
+
+async function loadMenu(): Promise<MenuModule> {
+    const source = readFileSync(new URL('./collabMessagesAppsMenu.ts', import.meta.url), 'utf8')
+        .replace(/import[\s\S]*?collabMessagesAppsIcon\.js';\s*/, '')
+        .replace(/@customElement\([^)]*\)\s*/, '')
+        .replace(/@state\(\)\s*/g, '')
+        .replace(/@property\(\)\s*/g, '');
+    const header = [
+        'const html = (strings, ...values) => strings.reduce((acc, s, i) => acc + s + stringify(values[i]), "");',
+        'function stringify(v) {',
+        '  if (v == null || v === false) return "";',
+        '  if (Array.isArray(v)) return v.join("");',
+        '  return String(v);',
+        '}',
+        'const nothing = "";',
+        'const unsafeSVG = (s) => s;',
+        'const loadLucideArtwork = async () => () => undefined;',
+        'const menuEntryIconSvg = () => undefined;',
+        'class StateLitElement { getMessageKey() { return "en"; } firstUpdated() {} updated() {} requestUpdate() {} }',
+    ].join('\n');
+    const js = ts.transpileModule(header + '\n' + source, {
+        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+    }).outputText;
+    const file = join(mkdtempSync(join(tmpdir(), 'apps-menu-ui-')), 'collabMessagesAppsMenu.mjs');
+    writeFileSync(file, js);
+    return import(pathToFileURL(file).href) as Promise<MenuModule>;
 }
 
 describe('apps menu listens for SitesMenuChanged', { concurrency: 1 }, () => {
@@ -127,6 +164,26 @@ test('three fires during a slow load run at most two fetches', async () => {
     events.restore();
 });
 
+test('menuModules starts unset until the menu arrives', async () => {
+    const { CollabMessagesApps } = await loadApps();
+    let release: (value: CollabProgramMenu[]) => void = () => undefined;
+    installApps(() => new Promise((resolve) => { release = resolve; }));
+    const el = new CollabMessagesApps();
+    const pending = el.firstUpdated(new Map());
+    assert.equal(el.menuModules, undefined);
+    release([]);
+    await pending;
+    assert.deepEqual(el.menuModules, []);
+});
+
+test('a failed getProgramMenu leaves an empty menu', async () => {
+    const { CollabMessagesApps } = await loadApps();
+    installApps(async () => { throw new Error('menu down'); });
+    const el = new CollabMessagesApps();
+    await el.firstUpdated(new Map());
+    assert.deepEqual(el.menuModules, []);
+});
+
 test('connects when mls.events is missing', async () => {
     const { CollabMessagesApps } = await loadApps();
     const g = globalThis as { mls?: { events?: unknown } };
@@ -137,6 +194,48 @@ test('connects when mls.events is missing', async () => {
     el.connectedCallback();
     el.disconnectedCallback();
     g.mls = previous;
+});
+
+});
+
+describe('apps menu loading vs empty', { concurrency: 1 }, () => {
+
+test('before the menu arrives the All tab shows In progress…', async () => {
+    const { CollabMessagesAppsMenu } = await loadMenu();
+    const el = new CollabMessagesAppsMenu();
+    el.menuTitle = 'Modulos';
+    const out = el.render();
+    assert.match(out, /In progress…/);
+    assert.doesNotMatch(out, /Nothing found/);
+});
+
+test('an empty menu shows Nothing found', async () => {
+    const { CollabMessagesAppsMenu } = await loadMenu();
+    const el = new CollabMessagesAppsMenu();
+    el.menuTitle = 'Modulos';
+    el.menuModules = [];
+    const out = el.render();
+    assert.match(out, /Nothing found/);
+    assert.doesNotMatch(out, /In progress…/);
+});
+
+test('a loaded module is listed by name', async () => {
+    const { CollabMessagesAppsMenu } = await loadMenu();
+    const el = new CollabMessagesAppsMenu();
+    el.menuTitle = 'Modulos';
+    el.menuModules = [{ name: 'Sales', menu: [] }];
+    const out = el.render();
+    assert.match(out, /Sales/);
+    assert.doesNotMatch(out, /Nothing found/);
+    assert.doesNotMatch(out, /In progress…/);
+});
+
+test('favorites wait on the same loading text until modules arrive', async () => {
+    const { CollabMessagesAppsMenu } = await loadMenu();
+    const el = new CollabMessagesAppsMenu();
+    el.activeFilter = 'favorites';
+    const out = el.render();
+    assert.match(out, /In progress…/);
 });
 
 });

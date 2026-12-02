@@ -32,7 +32,7 @@ function menuEvents(): MenuEvents | undefined {
 @customElement('collab-messages-apps-102025')
 export class CollabMessagesApps extends CollabLitElement {
 
-    @state() menuModules: CollabProgramMenu[] = [];
+    @state() menuModules: CollabProgramMenu[] | undefined;
 
     /** Stable reference: mls.events removes a subscriber by identity. */
     private readonly onSitesMenuChanged = () => { void this.loadMenu(); };
@@ -81,6 +81,7 @@ export class CollabMessagesApps extends CollabLitElement {
             this.menuModules = await environment.apps.getProgramMenu();
         } catch (err) {
             console.error('[appsMenu] reload failed', err);
+            this.menuModules = [];
         }
     }
 
