@@ -594,28 +594,58 @@ function syncHeartbeatInterval(): void {
 	}
 }
 
+type HeartbeatResponse = { statusCode: number; pending?: string[] };
+type HeartbeatPoster = (body: { action: string; userId: string; deviceId: string }) => Promise<HeartbeatResponse>;
+
+let heartbeatPoster: HeartbeatPoster = (body) => post<HeartbeatResponse>(body as msg.RequestBase);
+let readHeartbeatUserId: () => string | null = () => getUserId();
+let heartbeatFailWarned = false;
+
+/** Tests replace the heartbeat call. Passing null restores the real post and user id. */
+export function setHeartbeatForTests(deps: {
+	post?: HeartbeatPoster;
+	getUserId?: () => string | null;
+} | null): void {
+	heartbeatPoster = deps?.post ?? ((body) => post<HeartbeatResponse>(body as msg.RequestBase));
+	readHeartbeatUserId = deps?.getUserId ?? (() => getUserId());
+	heartbeatFailWarned = false;
+}
+
+export function runHeartbeatOnceForTests(): Promise<string[]> {
+	return beatOnce();
+}
+
 async function beatOnce(): Promise<string[]> {
 	if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return [];
-	const userId = getUserId();
-	if (!userId) return [];
+	const userId = readHeartbeatUserId();
+	if (!userId) {
+		traceNotification('heartbeat.noUser');
+		return [];
+	}
 	let deviceId = loadNotificationDeviceId();
 	if (!deviceId) {
 		deviceId = crypto.randomUUID();
 		saveNotificationDeviceId(deviceId);
 	}
 	try {
-		const res = await post<{ statusCode: number; pending?: string[] }>({
+		const res = await heartbeatPoster({
 			action: 'heartbeat',
 			userId,
 			deviceId,
-		} as msg.RequestBase);
+		});
+		heartbeatFailWarned = false;
 		const pending = res.pending ?? [];
 		for (const reference of pending) {
 			enqueueThreadForSync(reference);
 		}
 		return pending;
-	} catch {
-		// safety net — network failure is silent
+	} catch (err) {
+		const reason = err instanceof Error ? err.message : String(err);
+		traceNotification('heartbeat.failed', { reason });
+		if (!heartbeatFailWarned) {
+			console.warn('[NOTIFICATION] heartbeat failed', reason);
+			heartbeatFailWarned = true;
+		}
 		return [];
 	}
 }
