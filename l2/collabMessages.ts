@@ -28,7 +28,8 @@ import {
     adoptUserId,
     saveLastAlertTime,
     loadLastAlertTime,
-    changeFavIcon
+    changeFavIcon,
+    fetchOpeningUser,
 } from "/_102025_/l2/collabMessagesHelper.js";
 import {
     acceptNotificationOffer,
@@ -37,7 +38,7 @@ import {
     getNotificationOffer,
     initNotifications,
 } from '/_102025_/l2/collabMessagesSyncNotifications.js';
-import { msgGetUserUpdate, msgGetThreadUpdates } from '/_102025_/l2/shared/api.js';
+import { msgGetThreadUpdates } from '/_102025_/l2/shared/api.js';
 import { ICollabMessageEvent, threadOpenFromHash } from '/_102025_/l2/collabMessagesEvents.js';
 import { OPEN_TAB_EVENT, markMomentsSeen } from '/_102025_/l2/collabMessagesMomentsUnread.js';
 import { CollabLitElement } from '/_102029_/l2/collabLitElement.js';
@@ -495,13 +496,7 @@ export class CollabMessages extends CollabLitElement {
 
     private async getUser(): Promise<msg.User> {
         try {
-            const result = await msgGetUserUpdate({ userId: "", name: environment.config.getDefaultUserName() });
-
-            if (!result.success || !result.response?.user) {
-                throw new Error(result.error || 'Failed to fetch user');
-            }
-
-            return result.response.user;
+            return await fetchOpeningUser(environment.config.getDefaultUserName());
 
         } catch (err: any) {
             throw new Error(

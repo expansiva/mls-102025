@@ -99,6 +99,49 @@ async function waitForDefinedSubscription() {
     return subscription;
 }
 
+/** Subscription already on this browser. Never asks for permission and never waits for the service worker to install. */
+export async function existingPushForOpening(): Promise<{ deviceId: string; subscription: msg.PushSubscriptionData } | null> {
+    try {
+        if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return null;
+        const sw = navigator.serviceWorker;
+        if (!sw || typeof sw.getRegistration !== 'function') return null;
+        const reg = await sw.getRegistration();
+        if (!reg?.pushManager) return null;
+        const sub = await reg.pushManager.getSubscription();
+        const json = sub?.toJSON();
+        const p256dh = json?.keys?.p256dh;
+        const auth = json?.keys?.auth;
+        if (!json?.endpoint || !p256dh || !auth) return null;
+        let deviceId = loadNotificationDeviceId();
+        if (!deviceId) {
+            deviceId = crypto.randomUUID();
+            saveNotificationDeviceId(deviceId);
+        }
+        return {
+            deviceId,
+            subscription: { endpoint: json.endpoint, expirationTime: json.expirationTime ?? null, keys: { p256dh, auth } },
+        };
+    } catch (err: unknown) {
+        console.warn('Could not read the existing push subscription.', err);
+        return null;
+    }
+}
+
+/** User load on chat open. Sends the subscription the browser already has; the server writes it only when it is missing. */
+export async function fetchOpeningUser(name: string): Promise<msg.User> {
+    const push = await existingPushForOpening();
+    const result = await msgGetUserUpdate({
+        userId: '',
+        name,
+        ...(push ? { deviceId: push.deviceId, subscription: push.subscription } : {}),
+    });
+    if (!result.success || !result.response?.user) {
+        throw new Error(result.error || 'Failed to fetch user');
+    }
+    if (push) saveNotificationToken(push.subscription.endpoint, result.response.user.userId);
+    return result.response.user;
+}
+
 export async function registerToken() {
     const subscription = await waitForDefinedSubscription();
 
