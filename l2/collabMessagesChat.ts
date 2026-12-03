@@ -22,7 +22,7 @@ import {
 } from '/_102025_/l2/collabMessagesIcons.js';
 import { hasUnreadMoments, markMomentsSeen, requestOpenTab } from '/_102025_/l2/collabMessagesMomentsUnread.js';
 
-import { removeThreadFromSync, hasThreadNotificationPending, getPendingTaskNotificationsForThread, getThreadUpdateInBackground, checkIfNotificationUnread, markThreadReadLocally, isHelpCommand, isTestplayCommand, runNotificationTestplay, sendExpectsAgentReply, startAgentReplyBurst } from '/_102025_/l2/collabMessagesSyncNotifications.js';
+import { removeThreadFromSync, hasThreadNotificationPending, getPendingTaskNotificationsForThread, getThreadUpdateInBackground, checkIfNotificationUnread, markThreadReadLocally, isHelpCommand, isTestplayCommand, runNotificationTestplay, sendExpectsAgentReply, startAgentReplyBurst, attachOpenRoomReturn, refreshOtherRoomsUnread } from '/_102025_/l2/collabMessagesSyncNotifications.js';
 import { notifyThreadChange, notifyThreadCreate, notifyThreadNotification } from '/_102025_/l2/collabMessagesEvents.js';
 import { isPersonalAgentDm, sendErrorMessage } from '/_102025_/l2/collabMessagesSendError.js';
 import { shouldMarkOpenThreadRead } from '/_102025_/l2/collabMessagesReadState.js';
@@ -259,6 +259,7 @@ export class CollabMessagesChat extends StateLitElement {
     @property() e01RootSessionKey = '';
     @property() activeScenerie: IScenery = 'list';
     @property() actualThread: IThreadInfo | undefined;
+    private detachOpenRoomReturn: (() => void) | null = null;
     @property() actualTask: msg.TaskData | undefined;
     @property() actualMessage: IMessage | undefined;
     @property() actualMessages: IMessage[] = [];
@@ -389,6 +390,8 @@ export class CollabMessagesChat extends StateLitElement {
         window.removeEventListener('message-send', this.onMessageSend);
         document.removeEventListener("visibilitychange", this.onVisibilityChange);
         document.removeEventListener('click', this.onDocumentClick);
+        this.detachOpenRoomReturn?.();
+        this.detachOpenRoomReturn = null;
 
     }
 
@@ -400,6 +403,7 @@ export class CollabMessagesChat extends StateLitElement {
         window.addEventListener('message-change', this.onMessageChange);
         window.addEventListener('message-send', this.onMessageSend);
         document.addEventListener("visibilitychange", this.onVisibilityChange);
+        this.detachOpenRoomReturn = attachOpenRoomReturn(document, window, () => this.catchUpAfterPageReturn());
         void this.refreshNewMoments();
     }
 
@@ -2332,15 +2336,9 @@ export class CollabMessagesChat extends StateLitElement {
 
         try {
             if (!this.userId) return;
-            const threadByServer = await this.getThreadInfo(this.actualThread.thread.threadId, this.userId, threadInfo.thread.lastSync || new Date('2000-01-01').toISOString());
-            const threadUpdated = await updateThread(threadByServer.thread.threadId, threadByServer.thread);
-            threadInfo = await this.updateMessagesOnDb(threadByServer, threadByServer.messages);
-
-            await updateUsers(threadByServer.users);
-            this.actualThread = { ...threadByServer };
-            this.updateUsersInState(threadByServer.users);
-            notifyThreadChange(threadUpdated);
-            if (threadByServer.hasMore) await this.loadAllMessages(threadInfo);
+            const synced = await this.syncOpenThreadFromEntry(threadInfo);
+            threadInfo = synced.threadInfo;
+            const threadByServer = synced.response;
             await this.clearUnreadMarkerForActualThread();
 
             if (threadByServer.threadsPending) {
@@ -2374,6 +2372,38 @@ export class CollabMessagesChat extends StateLitElement {
             throw new Error('Error on loading messages: ' + err.message);
         } finally {
             this.isLoadingMessages = false;
+        }
+    }
+
+    /** Same fetch the room entry uses: updates since lastSync, then the messages on screen. */
+    private async syncOpenThreadFromEntry(threadInfo: IThreadInfo): Promise<{ threadInfo: IThreadInfo; response: msg.ResponseGetThreadUpdate }> {
+        if (!this.userId || !this.actualThread) {
+            throw new Error('No open room to sync');
+        }
+        const threadByServer = await this.getThreadInfo(
+            this.actualThread.thread.threadId,
+            this.userId,
+            threadInfo.thread.lastSync || new Date('2000-01-01').toISOString()
+        );
+        const threadUpdated = await updateThread(threadByServer.thread.threadId, threadByServer.thread);
+        const next = await this.updateMessagesOnDb(threadByServer, threadByServer.messages);
+        await updateUsers(threadByServer.users);
+        this.actualThread = { ...threadByServer };
+        this.updateUsersInState(threadByServer.users);
+        notifyThreadChange(threadUpdated);
+        if (threadByServer.hasMore) await this.loadAllMessages(next);
+        return { threadInfo: next, response: threadByServer };
+    }
+
+    private async catchUpAfterPageReturn(): Promise<void> {
+        try {
+            if (this.actualThread && this.userId && this.activeScenerie === 'details') {
+                await this.syncOpenThreadFromEntry(this.actualThread);
+            }
+            await refreshOtherRoomsUnread(this.actualThread?.thread.threadId ?? '');
+            await environment.notifications.sendRequestMissed();
+        } catch (error) {
+            console.error('Failed to catch up messages after the page returned.', error);
         }
     }
 

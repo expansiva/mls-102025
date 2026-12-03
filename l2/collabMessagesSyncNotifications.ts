@@ -734,6 +734,68 @@ export function startAgentReplyBurst(threadId: string): void {
 	burst.timer = agentReplyBurstTimer.set(tick, AGENT_REPLY_BURST_MS);
 }
 
+/**
+ * One catch-up per return. visibilitychange after a hide, a bfcache pageshow
+ * and online often fire together; they share this run instead of each fetching.
+ */
+export function attachOpenRoomReturn(
+	doc: EventTarget & { visibilityState: DocumentVisibilityState },
+	win: EventTarget,
+	run: () => Promise<void>,
+): () => void {
+	let hidden = false;
+	let flight: Promise<void> | null = null;
+	const schedule = (): Promise<void> => {
+		if (flight) return flight;
+		flight = (async () => {
+			try {
+				await run();
+			} finally {
+				flight = null;
+			}
+		})();
+		return flight;
+	};
+	const onVisibility = (): void => {
+		if (doc.visibilityState === 'hidden') {
+			hidden = true;
+			return;
+		}
+		if (doc.visibilityState === 'visible' && hidden) {
+			hidden = false;
+			void schedule();
+		}
+	};
+	const onPageShow = (event: Event): void => {
+		const persisted = (event as PageTransitionEvent).persisted;
+		if (persisted) void schedule();
+	};
+	const onOnline = (): void => {
+		void schedule();
+	};
+	doc.addEventListener('visibilitychange', onVisibility);
+	win.addEventListener('pageshow', onPageShow);
+	win.addEventListener('online', onOnline);
+	return () => {
+		doc.removeEventListener('visibilitychange', onVisibility);
+		win.removeEventListener('pageshow', onPageShow);
+		win.removeEventListener('online', onOnline);
+	};
+}
+
+/** Rooms already on the list. The open one is refreshed by the entry path. */
+export async function refreshOtherRoomsUnread(openThreadId: string): Promise<void> {
+	const threads = await getAllThreads();
+	for (const thread of threads) {
+		if (!thread.threadId || thread.threadId === openThreadId) continue;
+		try {
+			await getThreadUpdateInBackground(thread.threadId);
+		} catch (error) {
+			console.error(`Failed to refresh unread for room ${thread.threadId}.`, error);
+		}
+	}
+}
+
 function enqueueThreadForSync(reference: string) {
 	traceNotification('sync.enqueued', { reference });
 	threadSyncMap.set(reference, true);
