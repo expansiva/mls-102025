@@ -1163,6 +1163,7 @@ export class CollabMessagesChatMessage102025 extends StateLitElement {
             @channel-hover=${this.onChannelHover}
             .allUsers=${this.usersAvaliables}
             .allThreads=${this.allThreads}
+            .message=${this.message}
             text="${text}"
         ></collab-messages-rich-preview-text-102025>`
     }

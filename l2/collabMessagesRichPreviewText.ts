@@ -59,6 +59,9 @@ export class CollabMessagesRichPreviewText102025 extends StateLitElement {
 
     @property({ type: Boolean }) collapseCodeBlocks = true;
 
+    /** The chat message this text belongs to — lets "Open" on a ```BUG block reach its attachments. */
+    @property({ attribute: false }) message?: msg.Message;
+
     @state() private expandedCodeBlocks: string[] = [];
 
     render() {
@@ -185,8 +188,19 @@ export class CollabMessagesRichPreviewText102025 extends StateLitElement {
     }
 
     private openBugReport(json: string) {
-        // Handled by _100554_serviceReportBug, which opens the bug in view mode.
-        window.dispatchEvent(new CustomEvent('collab-bug-report-open', { detail: { json } }));
+        // Handled by the host app's bug report, which opens the bug in view mode. The message's ids and
+        // attachments go along so the report can show the screenshot sent as an attachment.
+        const message = this.message;
+        const source = message ? {
+            threadId: message.threadId,
+            messageId: message.orderAt || message.createAt,
+            attachments: (message.attachments || []).map((a) => ({
+                attachmentId: a.attachmentId,
+                fileName: a.fileName,
+                status: a.status,
+            })),
+        } : undefined;
+        window.dispatchEvent(new CustomEvent('collab-bug-report-open', { detail: { json, source } }));
     }
 
     private async onCodeBlockToggle(key: string, token: { language: string; value: string }) {
