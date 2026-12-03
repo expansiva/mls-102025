@@ -58,7 +58,10 @@ test('open room hidden while another person writes: the message shows when the p
 
     const chat = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'collabMessagesChat.ts'), 'utf8');
     assert.match(chat, /attachOpenRoomReturn\(document, window, \(\) => this\.catchUpAfterPageReturn\(\)\)/);
-    assert.match(chat, /await this\.syncOpenThreadFromEntry\(this\.actualThread\)/);
+    assert.match(chat, /await getThread\(open\.thread\.threadId\)/);
+    assert.match(chat, /lastSync: local\?\.lastSync/);
+    assert.match(chat, /updateThreadPendingsInBackground\(open\.thread\.threadId, synced\.response\.threadsPending\)/);
+    assert.doesNotMatch(chat, /refreshOtherRoomsUnread/);
     assert.match(chat, /await this\.syncOpenThreadFromEntry\(threadInfo\)/);
     detach();
 });

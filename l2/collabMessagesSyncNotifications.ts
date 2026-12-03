@@ -783,19 +783,6 @@ export function attachOpenRoomReturn(
 	};
 }
 
-/** Rooms already on the list. The open one is refreshed by the entry path. */
-export async function refreshOtherRoomsUnread(openThreadId: string): Promise<void> {
-	const threads = await getAllThreads();
-	for (const thread of threads) {
-		if (!thread.threadId || thread.threadId === openThreadId) continue;
-		try {
-			await getThreadUpdateInBackground(thread.threadId);
-		} catch (error) {
-			console.error(`Failed to refresh unread for room ${thread.threadId}.`, error);
-		}
-	}
-}
-
 function enqueueThreadForSync(reference: string) {
 	traceNotification('sync.enqueued', { reference });
 	threadSyncMap.set(reference, true);

@@ -22,7 +22,7 @@ import {
 } from '/_102025_/l2/collabMessagesIcons.js';
 import { hasUnreadMoments, markMomentsSeen, requestOpenTab } from '/_102025_/l2/collabMessagesMomentsUnread.js';
 
-import { removeThreadFromSync, hasThreadNotificationPending, getPendingTaskNotificationsForThread, getThreadUpdateInBackground, checkIfNotificationUnread, markThreadReadLocally, isHelpCommand, isTestplayCommand, runNotificationTestplay, sendExpectsAgentReply, startAgentReplyBurst, attachOpenRoomReturn, refreshOtherRoomsUnread } from '/_102025_/l2/collabMessagesSyncNotifications.js';
+import { removeThreadFromSync, hasThreadNotificationPending, getPendingTaskNotificationsForThread, getThreadUpdateInBackground, checkIfNotificationUnread, markThreadReadLocally, isHelpCommand, isTestplayCommand, runNotificationTestplay, sendExpectsAgentReply, startAgentReplyBurst, attachOpenRoomReturn } from '/_102025_/l2/collabMessagesSyncNotifications.js';
 import { notifyThreadChange, notifyThreadCreate, notifyThreadNotification } from '/_102025_/l2/collabMessagesEvents.js';
 import { isPersonalAgentDm, sendErrorMessage } from '/_102025_/l2/collabMessagesSendError.js';
 import { shouldMarkOpenThreadRead } from '/_102025_/l2/collabMessagesReadState.js';
@@ -2397,10 +2397,15 @@ export class CollabMessagesChat extends StateLitElement {
 
     private async catchUpAfterPageReturn(): Promise<void> {
         try {
-            if (this.actualThread && this.userId && this.activeScenerie === 'details') {
-                await this.syncOpenThreadFromEntry(this.actualThread);
+            const open = this.actualThread;
+            if (open && this.userId && this.activeScenerie === 'details') {
+                // `actualThread` is the server answer and carries no lastSync: the sync mark lives in the local copy.
+                const local = await getThread(open.thread.threadId);
+                const synced = await this.syncOpenThreadFromEntry({ ...open, thread: { ...open.thread, lastSync: local?.lastSync } });
+                if (synced.response.threadsPending) {
+                    void this.updateThreadPendingsInBackground(open.thread.threadId, synced.response.threadsPending);
+                }
             }
-            await refreshOtherRoomsUnread(this.actualThread?.thread.threadId ?? '');
             await environment.notifications.sendRequestMissed();
         } catch (error) {
             console.error('Failed to catch up messages after the page returned.', error);
