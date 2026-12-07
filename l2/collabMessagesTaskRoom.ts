@@ -3,7 +3,8 @@
 import { html, nothing } from 'lit';
 import { customElement, property, state, query } from 'lit/decorators.js';
 import { StateLitElement } from '/_102029_/l2/stateLitElement.js';
-import { msgAddMessage, msgEnsureTaskRoom, msgGetThreadUpdates } from '/_102025_/l2/shared/api.js';
+import { msgAddMessage, msgCompleteAttachmentUpload, msgCreateAttachmentUpload, msgEnsureTaskRoom, msgGetThreadUpdates, msgReportAttachmentUploadFailure } from '/_102025_/l2/shared/api.js';
+import { uploadAttachmentsAndSend } from '/_102025_/l2/collabMessagesAttachmentUpload.js';
 import * as msg from '/_102025_/l2/shared/interfaces.js';
 import { IMessage, IThreadInfo, loadNotificationDeviceId, getUserId as getCurrentUserId } from '/_102025_/l2/collabMessagesHelper.js';
 import { addMessage, addMessages, addThread, getMessagesByThreadId, getThread, getCompactUTC, updateThread, updateUsers } from '/_102025_/l2/collabMessagesIndexedDB.js';
@@ -117,7 +118,7 @@ export class CollabMessagesTaskRoom extends StateLitElement {
                     .threadId=${this.roomThread.threadId}
                     .userId=${userId}
                     placeholder="Message task room"
-                    .onSend=${(content: string, options: { replyTo?: string }) => this.sendMessage(content, options)}
+                    .onSend=${(content: string, options: { replyTo?: string; attachments?: File[] }) => this.sendMessage(content, options)}
                     acceptAutoCompleteUser="true"
                     enableRichPreview="true"
                 ></collab-messages-prompt-102025>
@@ -297,33 +298,54 @@ export class CollabMessagesTaskRoom extends StateLitElement {
         if (updatedThread) this.roomThread = updatedThread;
     }
 
-    private async sendMessage(content: string, options: { replyTo?: string }) {
+    private async sendMessage(content: string, options: { replyTo?: string; attachments?: File[] }) {
         const userId = this.getUserId();
-        if (!this.roomThread || !userId || !content.trim()) return;
+        const files = options.attachments ?? [];
+        if (!this.roomThread || !userId || (!content.trim() && files.length === 0)) return;
 
-        const result = await msgAddMessage({
-            userId,
-            threadId: this.roomThread.threadId,
-            content,
-            replyTo: options.replyTo,
-            senderDeviceId: loadNotificationDeviceId() || undefined
-        });
+        let sent: msg.Message;
+        if (files.length > 0) {
+            // A failed attachment throws to the prompt (which shows it); it never goes to this.error, which replaces the whole room.
+            sent = await uploadAttachmentsAndSend({
+                userId,
+                threadId: this.roomThread.threadId,
+                content,
+                replyTo: options.replyTo,
+                files
+            }, {
+                create: msgCreateAttachmentUpload,
+                report: msgReportAttachmentUploadFailure,
+                complete: msgCompleteAttachmentUpload,
+                putFile: (url, init) => fetch(url, init),
+                isOnline: () => navigator.onLine,
+                pageOrigin: window.location.origin
+            });
+        } else {
+            const result = await msgAddMessage({
+                userId,
+                threadId: this.roomThread.threadId,
+                content,
+                replyTo: options.replyTo,
+                senderDeviceId: loadNotificationDeviceId() || undefined
+            });
 
-        if (!result.success || !result.response) {
-            this.error = result.error || 'Could not send task room message.';
-            return;
+            if (!result.success || !result.response) {
+                this.error = result.error || 'Could not send task room message.';
+                return;
+            }
+            sent = result.response.message;
         }
 
-        await addMessage({ ...result.response.message, footers: [] });
+        await addMessage({ ...sent, footers: [] });
         if (this.roomThread) {
             await this.cacheRoomThread(
                 this.roomThread,
-                result.response.message.createAt,
-                `${result.response.message.senderId}:${result.response.message.content}`,
-                result.response.message.createAt
+                sent.createAt,
+                `${sent.senderId}:${sent.content}`,
+                sent.createAt
             );
         }
-        this.messages = [...this.messages, result.response.message];
+        this.messages = [...this.messages, sent];
         await this.scrollMessagesToBottom();
     }
 
