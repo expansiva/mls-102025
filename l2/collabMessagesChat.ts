@@ -76,6 +76,7 @@ import {
     threadNotFoundIdInMessage
 } from '/_102025_/l2/shared/api.js';
 
+import { uploadAttachmentsAndSend } from '/_102025_/l2/collabMessagesAttachmentUpload.js';
 import { environment } from '/_102036_/l2/environmentContract.js';
 
 import '/_102025_/l2/collabMessagesTask.js';
@@ -2886,80 +2887,22 @@ export class CollabMessagesChat extends StateLitElement {
         if (!this.userId || !this.actualThread) return;
         if (files.length === 0) return;
 
-        const threadId = this.actualThread.thread.threadId;
-        const attachments: msg.AttachmentUploadCompletion[] = [];
-
-        for (const file of files.slice(0, 6)) {
-            const contentType = file.type || 'application/octet-stream';
-            const createResult = await msgCreateAttachmentUpload({
-                userId: this.userId,
-                threadId,
-                fileName: file.name,
-                contentType,
-                sizeBytes: file.size
-            });
-            if (!createResult.success || !createResult.response) {
-                throw new Error(createResult.error || 'Failed to create attachment upload');
-            }
-
-            const reportUploadFailure = async (failure: 'network' | 'http', httpStatus?: number) => {
-                const reportResult = await msgReportAttachmentUploadFailure({
-                    userId: this.userId!,
-                    threadId,
-                    attachmentId: createResult.response!.attachmentId,
-                    storageKey: createResult.response!.storageKey,
-                    fileName: file.name,
-                    contentType,
-                    sizeBytes: file.size,
-                    stage: 'storage_put',
-                    failure,
-                    ...(httpStatus !== undefined ? { httpStatus } : {}),
-                    pageOrigin: window.location.origin
-                });
-                if (!reportResult.success) {
-                    console.error(`Failed to report attachment upload failure: ${reportResult.error}`);
-                }
-            };
-
-            let uploadResponse: Response;
-            try {
-                uploadResponse = await fetch(createResult.response.uploadUrl, {
-                    method: 'PUT',
-                    headers: createResult.response.headers,
-                    body: file
-                });
-            } catch (err) {
-                if (navigator.onLine) {
-                    await reportUploadFailure('network');
-                }
-                throw err;
-            }
-            if (!uploadResponse.ok) {
-                await reportUploadFailure('http', uploadResponse.status);
-                throw new Error(`Failed to upload attachment: ${file.name}`);
-            }
-
-            attachments.push({
-                attachmentId: createResult.response.attachmentId,
-                storageKey: createResult.response.storageKey,
-                fileName: file.name,
-                contentType: file.type || 'application/octet-stream',
-                sizeBytes: file.size
-            });
-        }
-
-        const result = await msgCompleteAttachmentUpload({
+        const message = await uploadAttachmentsAndSend({
             userId: this.userId,
-            threadId,
+            threadId: this.actualThread.thread.threadId,
             content: prompt,
-            ...(replyTo ? { replyTo } : {}),
-            attachments
+            replyTo,
+            files
+        }, {
+            create: msgCreateAttachmentUpload,
+            report: msgReportAttachmentUploadFailure,
+            complete: msgCompleteAttachmentUpload,
+            putFile: (url, init) => fetch(url, init),
+            isOnline: () => navigator.onLine,
+            pageOrigin: window.location.origin
         });
-        if (!result.success || !result.response?.message) {
-            throw new Error(result.error || 'Failed to complete attachment upload');
-        }
 
-        await this.updateMessage2(false, true, result.response.message as IMessage, result.response.message, undefined);
+        await this.updateMessage2(false, true, message as IMessage, message, undefined);
         this.clearToolbarSelection();
         await this.scrollMessagesToBottom();
         await this.clearUnreadMarkerForActualThread();
